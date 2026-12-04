@@ -1,0 +1,101 @@
+video:
+  processing_fps: 15
+  frame_skip: 2
+  save_annotated_video: true
+  save_summary_json: true
+
+detection:
+  model_name: "yolov8n.pt"
+  confidence_threshold: 0.35
+  iou_threshold: 0.45
+  target_classes:
+    - 2  # car
+    - 3  # motorcycle
+    - 5  # bus
+    - 7  # truck
+
+tracking:
+  tracker_type: "bytetrack.yaml"
+  track_high_thresh: 0.4
+  track_low_thresh: 0.1
+  new_track_thresh: 0.4
+  track_buffer: 30
+  match_thresh: 0.8
+
+roi:
+  enabled: true
+  # Normalized polygon relative to frame width/height [x, y] (0.0 to 1.0)
+  # Default covers the main road surface area
+  polygon_normalized:
+    - [0.05, 0.20]
+    - [0.95, 0.20]
+    - [0.98, 0.98]
+    - [0.02, 0.98]
+
+counting_line:
+  enabled: true
+  # Normalized start and end points [x, y] (0.0 to 1.0)
+  line_normalized:
+    start: [0.10, 0.60]
+    end: [0.90, 0.60]
+  direction_a_label: "Inbound"
+  direction_b_label: "Outbound"
+
+speed:
+  enabled: true
+  is_calibrated: true
+  reference_distance_meters: 20.0
+  # Normalized calibration points on road plane [point1, point2]
+  calibration_points_normalized:
+    - [0.50, 0.40]
+    - [0.50, 0.70]
+
+traffic:
+  aggregation_interval_seconds: 10
+
+density_thresholds:
+  low_max: 5
+  moderate_max: 15
+  high_max: 25
+  # Above 25 is VERY_HIGH
+
+congestion_thresholds:
+  # Rule-based thresholds combining speed (km/h) and density
+  severe_speed_below: 15.0
+  high_speed_below: 30.0
+  moderate_speed_below: 45.0
+
+multi_stream:
+  max_streams: 8
+  process_every_n_frames: 2
+  inference_size: 416
+  target_fps_per_stream: 6.0
+  adaptive_degrade: true
+  max_adaptive_skip: 8
+  stalled_threshold_seconds: 4.0
+  offline_threshold_seconds: 20.0
+  preview_max_width: 640
+  preview_jpeg_quality: 42
+  preview_max_fps: 20.0
+  pending_buffer_size: 1
+  drop_old_frames: true
+  render_skipped_frames: true
+  http_connect_timeout_seconds: 2.5
+  http_read_timeout_seconds: 3.5
+  detectors:
+    emergency: false       # Off by default: yolov8n.pt lacks emergency classes; enable only with EMERGENCY_MODEL_PATH
+    accident: true
+    pedestrian: true
+    animal: true
+    violation: true
+    anpr: false            # Disabled: no real OCR engine integrated yet
+    signal_light_hsv: true # Experimental HSV light-box reader
+  require_calibration_for_speed: true
+
+signal_controller:
+  min_green: 10
+  max_green: 60
+  yellow_time: 3
+  all_red_time: 2
+  max_red_wait: 120
+  fail_safe_fixed_green: 20

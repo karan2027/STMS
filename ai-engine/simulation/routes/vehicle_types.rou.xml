@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<routes xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="http://sumo.dlr.de/xsd/routes_file.xsd">
+    <!-- Mixed Indian Urban Traffic Vehicle Types -->
+    <vType id="car" vClass="passenger" guiShape="passenger" length="4.20" width="1.80" minGap="2.50" maxSpeed="16.67" accel="2.60" decel="4.50" sigma="0.5" color="59,130,246"/>
+    <vType id="motorcycle" vClass="motorcycle" guiShape="motorcycle" length="2.00" width="0.80" minGap="1.20" maxSpeed="16.67" accel="3.20" decel="5.00" sigma="0.6" color="245,158,11"/>
+    <vType id="bus" vClass="bus" guiShape="bus" length="11.00" width="2.50" minGap="3.00" maxSpeed="12.50" accel="1.20" decel="3.50" sigma="0.4" color="16,185,129"/>
+    <vType id="truck" vClass="truck" guiShape="truck" length="8.50" width="2.40" minGap="3.00" maxSpeed="11.11" accel="1.10" decel="3.20" sigma="0.4" color="139,92,246"/>
+    <vType id="auto_rickshaw" vClass="passenger" guiShape="passenger/van" length="2.80" width="1.40" minGap="1.50" maxSpeed="12.50" accel="2.00" decel="4.00" sigma="0.6" color="234,179,8"/>
+    <vType id="emergency" vClass="emergency" guiShape="emergency" length="5.50" width="2.10" minGap="2.00" maxSpeed="22.22" accel="3.50" decel="5.50" sigma="0.2" speedFactor="1.2" color="239,68,68"/>
+    <vType id="bicycle" vClass="bicycle" guiShape="bicycle" length="1.80" width="0.60" minGap="1.00" maxSpeed="5.56" accel="1.20" decel="3.00" sigma="0.5" color="6,182,212"/>
+</routes>

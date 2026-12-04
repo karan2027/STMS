@@ -1,0 +1,31 @@
+const express = require('express');
+const router = express.Router();
+const simCtrl = require('../controllers/simulationController');
+
+router.get('/env', simCtrl.getEnvironment);
+router.get('/stream', simCtrl.streamSimulation);
+router.post('/start', simCtrl.startSimulation);
+router.post('/pause', simCtrl.pauseSimulation);
+router.post('/resume', simCtrl.resumeSimulation);
+router.post('/stop', simCtrl.stopSimulation);
+router.post('/restart', simCtrl.restartSimulation);
+router.post('/reset', simCtrl.resetSimulation);
+router.post('/step', simCtrl.stepSimulation);
+router.post('/speed', simCtrl.setSpeed);
+router.get('/status', simCtrl.getStatus);
+router.get('/metrics', simCtrl.getMetrics);
+router.get('/vehicles', simCtrl.getVehicles);
+router.get('/approaches', simCtrl.getApproaches);
+router.get('/signals', simCtrl.getSignals);
+router.post('/signals/manual', simCtrl.manualSignalControl);
+router.post('/control-mode', simCtrl.setControlMode);
+router.post('/emergency', simCtrl.triggerEmergency);
+router.post('/incident', simCtrl.toggleLaneIncident);
+router.get('/scenarios', simCtrl.listScenarios);
+router.post('/scenarios', simCtrl.saveScenario);
+router.post('/scenarios/:scenarioId/duplicate', simCtrl.duplicateScenario);
+router.delete('/scenarios/:scenarioId', simCtrl.deleteScenario);
+router.get('/history', simCtrl.getHistory);
+router.post('/comparison', simCtrl.runComparison);
+
+module.exports = router;
