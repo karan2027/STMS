@@ -1,5 +1,123 @@
 [
   {
+    "session_id": "SIM-815207F0",
+    "scenario_id": "balanced",
+    "scenario_name": "Balanced Traffic",
+    "controller_type": "adaptive",
+    "control_mode": "automatic",
+    "status": "STOPPED",
+    "started_at": "2026-12-04T05:59:40.450542+00:00",
+    "ended_at": "2026-12-04T06:00:18.029895+00:00",
+    "real_elapsed_seconds": 30.9,
+    "total_signal_changes": 1,
+    "average_green_duration": 3.0,
+    "summary": {
+      "sim_duration_seconds": 3.0,
+      "total_vehicles_generated": 3,
+      "total_vehicles_completed": 0,
+      "average_waiting_time": 0.0,
+      "total_waiting_time": 0.0,
+      "max_waiting_time": 0.0,
+      "average_queue_length_m": 0.0,
+      "max_queue_length_m": 0.0,
+      "average_speed_kmh": 50.4,
+      "throughput_vph": 0.0,
+      "congestion_duration_seconds": 0,
+      "total_stops": 0,
+      "total_co2_g": 8.82,
+      "total_fuel_ml": 3.85,
+      "average_noise_dba": 64.8,
+      "emergency_events": [
+        {
+          "vehicle_id": "emg_live_E_2_8aa6",
+          "approach": "EAST",
+          "detected_at_sim_time": 3.0
+        }
+      ]
+    },
+    "error": null
+  },
+  {
+    "session_id": "SIM-F00FACFA",
+    "scenario_id": "balanced",
+    "scenario_name": "Balanced Traffic",
+    "controller_type": "adaptive",
+    "control_mode": "automatic",
+    "status": "STOPPED",
+    "started_at": "2026-12-04T05:58:58.726604+00:00",
+    "ended_at": "2026-12-04T05:59:38.651091+00:00",
+    "real_elapsed_seconds": 15.2,
+    "total_signal_changes": 0,
+    "average_green_duration": 0.0,
+    "summary": {
+      "sim_duration_seconds": 2.0,
+      "total_vehicles_generated": 1,
+      "total_vehicles_completed": 0,
+      "average_waiting_time": 0.0,
+      "total_waiting_time": 0.0,
+      "max_waiting_time": 0.0,
+      "average_queue_length_m": 0.0,
+      "max_queue_length_m": 0.0,
+      "average_speed_kmh": 47.4,
+      "throughput_vph": 0.0,
+      "congestion_duration_seconds": 0,
+      "total_stops": 0,
+      "total_co2_g": 2.0,
+      "total_fuel_ml": 0.88,
+      "average_noise_dba": 64.1,
+      "emergency_events": []
+    },
+    "error": null
+  },
+  {
+    "session_id": "SIM-C01CADA6",
+    "scenario_id": "balanced",
+    "scenario_name": "Balanced Traffic",
+    "controller_type": "adaptive",
+    "control_mode": "automatic",
+    "status": "COMPLETED",
+    "started_at": "2026-12-04T04:59:31.144343+00:00",
+    "ended_at": "2026-12-04T05:01:32.986602+00:00",
+    "real_elapsed_seconds": 120.4,
+    "total_signal_changes": 51,
+    "average_green_duration": 12.9,
+    "summary": {
+      "sim_duration_seconds": 300.0,
+      "total_vehicles_generated": 97,
+      "total_vehicles_completed": 81,
+      "average_waiting_time": 0.79,
+      "total_waiting_time": 1747.0,
+      "max_waiting_time": 20.0,
+      "average_queue_length_m": 1.69,
+      "max_queue_length_m": 21.8,
+      "average_speed_kmh": 36.31,
+      "throughput_vph": 972.0,
+      "congestion_duration_seconds": 0,
+      "total_stops": 52,
+      "total_co2_g": 10525.18,
+      "total_fuel_ml": 4595.05,
+      "average_noise_dba": 64.1,
+      "emergency_events": [
+        {
+          "vehicle_id": "veh_N_00007",
+          "approach": "NORTH",
+          "detected_at_sim_time": 21.0
+        },
+        {
+          "vehicle_id": "veh_S_00015",
+          "approach": "SOUTH",
+          "detected_at_sim_time": 43.0
+        },
+        {
+          "vehicle_id": "veh_S_00018",
+          "approach": "SOUTH",
+          "detected_at_sim_time": 52.0
+        }
+      ]
+    },
+    "error": null
+  },
+  {
     "session_id": "SIM-7B72EA5B",
     "scenario_id": "balanced",
     "scenario_name": "Balanced Traffic",
