@@ -483,13 +483,29 @@ class SimulationRunner:
 
     def manual_switch_phase(self, target_phase: str) -> Dict[str, Any]:
         with self._lock:
-            tp = target_phase.upper()
-            if tp not in ("NS_GREEN", "EW_GREEN"):
-                raise ValueError("target_phase must be 'NS_GREEN' or 'EW_GREEN'.")
+            tp = target_phase.upper().strip()
+            phase_to_group = {
+                "NS_GREEN": "NS",
+                "EW_GREEN": "EW",
+                "EAST_GREEN": "EAST",
+                "WEST_GREEN": "WEST",
+                "NORTH_GREEN": "NORTH",
+                "SOUTH_GREEN": "SOUTH",
+                "NS": "NS",
+                "EW": "EW",
+                "EAST": "EAST",
+                "WEST": "WEST",
+                "NORTH": "NORTH",
+                "SOUTH": "SOUTH",
+            }
+            if tp not in phase_to_group:
+                raise ValueError(
+                    "target_phase must be 'EAST_GREEN', 'WEST_GREEN', 'NORTH_GREEN', 'SOUTH_GREEN', 'NS_GREEN', or 'EW_GREEN'."
+                )
             if self.status not in ("RUNNING", "PAUSED"):
                 raise RuntimeError("Simulation is not active.")
             self.control_mode = "manual"
-            self._manual_target_group = "NS" if tp == "NS_GREEN" else "EW"
+            self._manual_target_group = phase_to_group[tp]
             self.latest_snapshot["control_mode"] = "manual"
             return self.get_status()
 

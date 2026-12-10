@@ -5,14 +5,13 @@ combined with configurable multi-factor Demand Scoring, Anti-Starvation, and Eme
 """
 
 from typing import Dict, Any, Tuple, Optional
-from traffic.adaptive_controller import AdaptiveSignalController
 from simulation.models.simulation_models import AdaptiveWeights, SignalTimingsConfig
 from simulation.controllers.signal_state_machine import SignalStateMachine
 
 
 class SumoAdaptiveController:
     """
-    Wraps STMS's AdaptiveSignalController Webster allocation and adds
+    SUMO Adaptive Signal Controller using Webster green split allocation,
     simulation-time demand scoring, anti-starvation, and emergency priority.
     """
 
@@ -23,16 +22,35 @@ class SumoAdaptiveController:
     ):
         self.timings = timings or SignalTimingsConfig()
         self.weights = weights or AdaptiveWeights()
-        # Reuse existing STMS AdaptiveSignalController for Webster green split calculation
-        self.core_ai = AdaptiveSignalController(
-            min_green=self.timings.min_green,
-            max_green=self.timings.max_green,
-            yellow_time=self.timings.yellow_time,
-            all_red_time=self.timings.all_red_time,
-            group_opposing=True,
-            max_red_wait=self.timings.max_red_wait,
-        )
         self.emergency_events: list = []
+
+    def _calculate_webster_allocations(self, tele: Dict[str, Dict[str, Any]]) -> Dict[str, Any]:
+        """Compute Webster-style NS / EW green splits bounded by [min_green, max_green]."""
+        sat_flow = 1800.0
+        ns_y = max(
+            float(tele.get("NORTH", {}).get("flowRateVph", 0.0)) / sat_flow,
+            float(tele.get("SOUTH", {}).get("flowRateVph", 0.0)) / sat_flow,
+            float(tele.get("NORTH", {}).get("queueCount", 0)) * 0.03,
+            float(tele.get("SOUTH", {}).get("queueCount", 0)) * 0.03,
+            0.05,
+        )
+        ew_y = max(
+            float(tele.get("EAST", {}).get("flowRateVph", 0.0)) / sat_flow,
+            float(tele.get("WEST", {}).get("flowRateVph", 0.0)) / sat_flow,
+            float(tele.get("EAST", {}).get("queueCount", 0)) * 0.03,
+            float(tele.get("WEST", {}).get("queueCount", 0)) * 0.03,
+            0.05,
+        )
+        y_sum = min(0.85, ns_y + ew_y)
+        lost_time = 2.0 * (self.timings.yellow_time + self.timings.all_red_time + 2.0)
+        opt_cycle = max(
+            2.0 * self.timings.min_green + lost_time,
+            min(2.0 * self.timings.max_green + lost_time, (1.5 * lost_time + 5.0) / max(0.15, 1.0 - y_sum)),
+        )
+        avail_green = max(2.0 * self.timings.min_green, opt_cycle - lost_time)
+        ns_green = max(self.timings.min_green, min(self.timings.max_green, round(avail_green * (ns_y / (ns_y + ew_y)))))
+        ew_green = max(self.timings.min_green, min(self.timings.max_green, round(avail_green * (ew_y / (ns_y + ew_y)))))
+        return {"phaseGreenSeconds": [ns_green, ew_green]}
 
     def _score_approach(self, app_data: Dict[str, Any]) -> float:
         """
@@ -85,7 +103,7 @@ class SumoAdaptiveController:
         """
         approaches = observation.get("approaches", {})
         tele = self._to_stms_telemetry(approaches)
-        webster = self.core_ai.calculate_webster_allocations(tele)
+        webster = self._calculate_webster_allocations(tele)
         phase_greens = webster.get("phaseGreenSeconds", [self.timings.min_green, self.timings.min_green])
         ns_webster_green = float(phase_greens[0]) if len(phase_greens) > 0 else float(self.timings.min_green)
         ew_webster_green = float(phase_greens[1]) if len(phase_greens) > 1 else float(self.timings.min_green)

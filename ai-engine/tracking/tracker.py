@@ -31,8 +31,10 @@ class VehicleTracker:
         model_names = getattr(model, "names", None) or {}
         self.COCO_CLASS_NAMES = {
             cid: str(model_names.get(cid, fallback))
-            for cid, fallback in {2: "car", 3: "motorcycle", 5: "bus", 7: "truck"}.items()
+            for cid, fallback in {1: "motorcycle", 2: "car", 3: "motorcycle", 5: "bus", 7: "truck"}.items()
         }
+        # Normalize COCO bicycle (1) to motorcycle so all 2-wheelers count under motorcycles
+        self.COCO_CLASS_NAMES[1] = "motorcycle"
         for cid in self.target_classes:
             if cid not in self.COCO_CLASS_NAMES and cid in model_names:
                 self.COCO_CLASS_NAMES[cid] = str(model_names[cid])

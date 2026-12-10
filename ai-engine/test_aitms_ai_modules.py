@@ -16,14 +16,12 @@ logger = logging.getLogger("TestAITMSAI")
 from detection.accident_detector import AccidentDetector
 from detection.animal_hazard_detector import AnimalHazardDetector
 from detection.pedestrian_safety_detector import PedestrianSafetyDetector
-from detection.anpr_detector import ANPRDetector
 from detection.violation_detector import TrafficViolationDetector
 from detection.emergency_detector import EmergencyVehicleDetector
 from traffic.adaptive_controller import AdaptiveSignalController
 from traffic.green_corridor_router import GreenCorridorRouter
 from traffic.prediction_engine import TrafficPredictionEngine
 from traffic.v2x_spat_glosa import V2XSPaTGLOSA
-from traffic.environmental_telemetry import EnvironmentalTelemetryEngine
 
 def run_all_tests():
     print("\n" + "="*65)
@@ -131,28 +129,6 @@ def run_all_tests():
             raise AssertionError("Walk extension failed to activate for crossing pedestrian!")
     test("Pedestrian Safety (Crosswalk ROI & Dynamic Walk Extension)", test_pedestrian_safety)
 
-    # 4. ANPR & Indian Plate Validation
-    def test_anpr():
-        anpr = ANPRDetector()
-
-        # Valid Indian Plates
-        v1 = anpr.validate_indian_plate("DL01CA1234")
-        v2 = anpr.validate_indian_plate("MH12AB9876")
-        v3 = anpr.validate_indian_plate("KA05MB4321")
-        v4 = anpr.validate_indian_plate("HR26DQ5555")
-
-        if not (v1["is_valid"] and v2["is_valid"] and v3["is_valid"] and v4["is_valid"]):
-            raise AssertionError(f"Valid Indian plates failed regex check: {v1}, {v2}, {v3}, {v4}")
-
-        # Invalid Plates
-        inv1 = anpr.validate_indian_plate("1234ABCD")
-        inv2 = anpr.validate_indian_plate("ZZ99ZZ9999") # ZZ is not an Indian state
-        inv3 = anpr.validate_indian_plate("ABC")
-
-        if inv1["is_valid"] or inv2["is_valid"] or inv3["is_valid"]:
-            raise AssertionError("Invalid plates were falsely accepted!")
-    test("ANPR & Indian License Plate Validation (State Code & Number Format)", test_anpr)
-
     # 5. Traffic Violations
     def test_violations():
         viol = TrafficViolationDetector(stop_line_y=480, permitted_heading_deg=90.0, speed_limit_kmh=50.0)
@@ -230,17 +206,6 @@ def run_all_tests():
         if packet["protocol"] != "V2X_SPAT_SAE_J2735":
             raise AssertionError("SPaT packet missing standard protocol header")
     test("V2X SPaT & GLOSA Speed Advisory (Arrive on Green Optimization)", test_v2x)
-
-    # 9. Environmental Telemetry & Carbon Offset
-    def test_environmental():
-        env = EnvironmentalTelemetryEngine()
-        savings = env.record_cycle_savings(vehicles_serviced=20, avg_delay_reduction_seconds=15.0)
-
-        if abs(savings["cycle_savings"]["idle_time_reduced_seconds"] - 300.0) > 0.1:
-            raise AssertionError("Idle time calculation error")
-        if savings["cycle_savings"]["co2_prevented_kg"] <= 0 or savings["cycle_savings"]["fuel_saved_litres"] <= 0:
-            raise AssertionError("Environmental calculation produced non-positive values")
-    test("Environmental Telemetry (Idle Reduction -> Fuel Saved -> CO2 & PM2.5 Prevented)", test_environmental)
 
     # 10. Webster Adaptive Controller & Phase Clearance FSM (merged from test_stage2_step2.py)
     def test_webster_and_fsm():

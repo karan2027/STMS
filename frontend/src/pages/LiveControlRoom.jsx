@@ -11,7 +11,6 @@ import {
   Smartphone
 } from 'lucide-react';
 import {
-  getAlerts,
   startStream,
   stopStream
 } from '../services/api';
@@ -29,25 +28,10 @@ const LiveControlRoom = () => {
     setErrorMsg: setActionErr,
     loadSnapshot
   } = useLiveRealtime({ fallbackLabels: { ws: 'WS LIVE (1s)', sse: 'SSE LIVE (1s)' } });
-  const [alerts, setAlerts] = useState([]);
-
-  useEffect(() => {
-    let isMounted = true;
-    const fetchAlertsList = async () => {
-      try {
-        const alRes = await getAlerts({ limit: 10 }).catch(() => null);
-        if (isMounted && alRes?.success) setAlerts(alRes.data || []);
-      } catch (e) {}
-    };
-
-    fetchAlertsList();
-    const alertTimer = setInterval(fetchAlertsList, 5000);
-
-    return () => {
-      isMounted = false;
-      clearInterval(alertTimer);
-    };
-  }, []);
+  const [alerts] = useState([]);
+  const [stopAlertMode, setStopAlertMode] = useState(15); // 5 | 15 | 30 | 60 | 'custom'
+  const [customStopSec, setCustomStopSec] = useState(15);
+  const stopThresholdSec = stopAlertMode === 'custom' ? Math.max(1, Number(customStopSec) || 15) : Number(stopAlertMode);
 
   const handleToggleStream = async (stream) => {
     setActionErr('');
@@ -119,7 +103,21 @@ const LiveControlRoom = () => {
         message: `Caution signal hold active on ${s.approach}.`
       });
     }
+    (s.metrics?.stoppedVehicles || []).forEach((sv) => {
+      if ((sv.stoppedDurationSec || 0) >= stopThresholdSec) {
+        liveConditions.push({
+          id: `stop_${s.streamId}_${sv.trackId}`,
+          severity: 'HIGH',
+          title: `Long-Duration Stopped Vehicle (${s.roadName})`,
+          message: `Track #${sv.trackId} (${sv.category}) stationary for ${sv.stoppedDurationSec}s (threshold ${stopThresholdSec}s). Possible obstruction for review.`
+        });
+      }
+    });
   });
+
+  const allStoppedVehicles = streams.flatMap((s) =>
+    (s.metrics?.stoppedVehicles || []).map((sv) => ({ ...sv, roadName: s.roadName }))
+  );
 
   const getDecisionForStream = (s) => {
     if (!s.junctionId || !junctions[s.junctionId]) {
@@ -367,6 +365,24 @@ const LiveControlRoom = () => {
                   </div>
                 </div>
 
+                {/* Movement Breakdown, Entry/Exit & Stopped Category Summary */}
+                <div style={{ fontSize: '0.73rem', color: 'var(--text-secondary)', padding: '0.45rem 0.55rem', borderRadius: '6px', background: 'var(--bg-canvas-subtle)', marginBottom: '0.6rem', display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.35rem' }}>
+                    <span>
+                      <strong>Moving:</strong> {m.movingCount ?? 0} &bull; <strong>Slow:</strong> {m.slowMovingCount ?? 0} &bull; <strong>Stopped:</strong> {m.stoppedCount ?? 0}
+                    </span>
+                    <span>
+                      <strong>In:</strong> {m.entriesTotal ?? 0} ({m.entriesPerMinute ?? 0}/m) &bull; <strong>Out:</strong> {m.exitsTotal ?? 0} ({m.exitsPerMinute ?? 0}/m)
+                    </span>
+                  </div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.35rem', color: 'var(--text-muted)' }}>
+                    <span>
+                      Stopped by Type: {m.stoppedByCategory?.cars ?? 0}C / {m.stoppedByCategory?.motorcycles ?? 0}M / {m.stoppedByCategory?.buses ?? 0}B / {m.stoppedByCategory?.trucks ?? 0}T
+                    </span>
+                    {m.congestionReason && <span>{m.congestionReason}</span>}
+                  </div>
+                </div>
+
                 {/* Signal Decision Lamp + Countdown + Plain-English Reason */}
                 <div className="signal-decision-row">
                   <div className={`signal-lamp ${lampClass}`}>
@@ -392,6 +408,89 @@ const LiveControlRoom = () => {
           })}
         </div>
       )}
+
+      {/* Stopped Vehicle Duration & Obstruction Monitor */}
+      <div className="panel" style={{ marginBottom: '1.25rem' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.6rem', marginBottom: '0.75rem' }}>
+          <h3 style={{ fontSize: '1rem', fontWeight: 700, margin: 0, display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
+            <Activity size={17} /> Stopped Vehicle Duration Monitor ({allStoppedVehicles.length} active)
+          </h3>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', flexWrap: 'wrap', fontSize: '0.75rem' }}>
+            <span style={{ color: 'var(--text-muted)' }}>Alert Threshold:</span>
+            {[5, 15, 30, 60].map((sec) => (
+              <button
+                key={sec}
+                type="button"
+                className={stopAlertMode === sec ? 'btn-primary' : 'btn-secondary'}
+                style={{ padding: '0.2rem 0.5rem', fontSize: '0.72rem' }}
+                onClick={() => setStopAlertMode(sec)}
+              >
+                {sec}s
+              </button>
+            ))}
+            <button
+              type="button"
+              className={stopAlertMode === 'custom' ? 'btn-primary' : 'btn-secondary'}
+              style={{ padding: '0.2rem 0.5rem', fontSize: '0.72rem' }}
+              onClick={() => setStopAlertMode('custom')}
+            >
+              Custom
+            </button>
+            {stopAlertMode === 'custom' && (
+              <input
+                type="number"
+                min={1}
+                max={600}
+                className="field-control"
+                style={{ width: '68px', padding: '0.2rem 0.35rem', fontSize: '0.72rem' }}
+                value={customStopSec}
+                onChange={(e) => setCustomStopSec(e.target.value)}
+              />
+            )}
+          </div>
+        </div>
+        {allStoppedVehicles.length === 0 ? (
+          <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>
+            No vehicles currently stopped in any monitored region.
+          </div>
+        ) : (
+          <div style={{ overflowX: 'auto' }}>
+            <table className="custom-table" style={{ fontSize: '0.8rem' }}>
+              <thead>
+                <tr>
+                  <th>Track ID</th>
+                  <th>Category</th>
+                  <th>Camera / Road</th>
+                  <th>Stopped Since</th>
+                  <th>Duration</th>
+                  <th>Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                {allStoppedVehicles.map((sv) => {
+                  const isLong = (sv.stoppedDurationSec || 0) >= stopThresholdSec;
+                  return (
+                    <tr key={`${sv.cameraId}_${sv.trackId}`}>
+                      <td style={{ fontFamily: 'var(--font-mono)', fontWeight: 700 }}>#{sv.trackId}</td>
+                      <td style={{ textTransform: 'capitalize' }}>{sv.category}</td>
+                      <td>{sv.roadName || sv.cameraId} ({sv.approach})</td>
+                      <td style={{ fontFamily: 'var(--font-mono)', fontSize: '0.74rem' }}>
+                        {sv.stoppedStartTime ? new Date(sv.stoppedStartTime).toLocaleTimeString() : '—'}
+                      </td>
+                      <td style={{ fontFamily: 'var(--font-mono)', fontWeight: 700 }}>{sv.stoppedDurationSec}s</td>
+                      <td>
+                        <span className={`status-badge ${isLong ? 'severe' : 'moderate'}`}>
+                          {isLong ? `LONG STOP (>=${stopThresholdSec}s)` : 'STOPPED'}
+                        </span>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
 
       {/* Alerts List */}
       <div className="panel">

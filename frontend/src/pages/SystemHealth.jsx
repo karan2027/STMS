@@ -1,10 +1,9 @@
 import React, { useState, useEffect } from 'react';
-import { getSystemHealth, getEnvironmentalTelemetry } from '../services/api';
-import { Cpu, Server, HardDrive, ShieldCheck, Zap, Activity, RefreshCw } from 'lucide-react';
+import { getSystemHealth } from '../services/api';
+import { Cpu, Server, HardDrive, ShieldCheck, Activity, RefreshCw } from 'lucide-react';
 
 const SystemHealth = () => {
   const [healthData, setHealthData] = useState(null);
-  const [envData, setEnvData] = useState(null);
   const [loading, setLoading] = useState(true);
   const isMountedRef = React.useRef(true);
 
@@ -20,13 +19,9 @@ const SystemHealth = () => {
 
   const fetchHealth = async () => {
     try {
-      const [hRes, eRes] = await Promise.all([
-        getSystemHealth(),
-        getEnvironmentalTelemetry('JUNC001')
-      ]);
+      const hRes = await getSystemHealth();
       if (!isMountedRef.current) return;
       if (hRes.success) setHealthData(hRes.data);
-      if (eRes.success) setEnvData(eRes.data);
     } catch (err) {
       console.error(err);
     } finally {
@@ -184,43 +179,6 @@ const SystemHealth = () => {
           </div>
         </div>
       )}
-
-      {/* Environmental Carbon Offset Card */}
-      <div className="card p-6">
-        <h3 className="font-bold text-lg mb-4 flex items-center gap-2">
-          <Zap className="text-amber-500" /> Recorded Environmental Sustainability Telemetry
-        </h3>
-
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-4 text-xs">
-          <div className="bg-canvas-subtle p-3 rounded-lg border border-subtle">
-            <span className="text-muted block">Cumulative Idle Time Saved</span>
-            <span className="text-xl font-bold font-mono text-primary mt-1">
-              {envData?.cumulative?.totalIdleTimeSavedHours ?? 0} hrs
-            </span>
-          </div>
-
-          <div className="bg-canvas-subtle p-3 rounded-lg border border-subtle">
-            <span className="text-muted block">Fuel Saved (Litres)</span>
-            <span className="text-xl font-bold font-mono text-emerald-600 mt-1">
-              {envData?.cumulative?.totalFuelSavedLitres ?? 0} L
-            </span>
-          </div>
-
-          <div className="bg-canvas-subtle p-3 rounded-lg border border-subtle">
-            <span className="text-muted block">CO2 Prevented (Kilograms)</span>
-            <span className="text-xl font-bold font-mono text-emerald-600 mt-1">
-              {envData?.cumulative?.totalCo2PreventedKg ?? 0} kg
-            </span>
-          </div>
-
-          <div className="bg-canvas-subtle p-3 rounded-lg border border-subtle">
-            <span className="text-muted block">PM2.5 Particulate Reduced</span>
-            <span className="text-xl font-bold font-mono text-primary mt-1">
-              {envData?.cumulative?.totalPm25ReducedGrams ?? 0} g
-            </span>
-          </div>
-        </div>
-      </div>
     </div>
   );
 };

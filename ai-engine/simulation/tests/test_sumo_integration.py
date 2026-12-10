@@ -90,13 +90,13 @@ class TestSumoDigitalTwin(unittest.TestCase):
         traci.start(cmd, label="test_rg")
         try:
             conn = traci.getConnection("test_rg")
-            sm = SignalStateMachine(min_green=10, max_green=45, yellow_time=3, all_red_time=1)
+            sm = SignalStateMachine(min_green=10, max_green=60, yellow_time=3, all_red_time=1)
             sm.initialize_from_traci(conn, conn.simulation.getTime())
 
-            # Keep NS_GREEN (so EAST is RED) for 35 steps so East vehicles reach the 250m stop line
-            for _ in range(35):
+            # Keep NS_GREEN (so EAST is RED) for 55 steps so East vehicles reach the 600m stop line
+            for _ in range(55):
                 conn.simulationStep()
-                sm.step(conn, conn.simulation.getTime(), desired_group="NS", desired_green_duration=45)
+                sm.step(conn, conn.simulation.getTime(), desired_group="NS", desired_green_duration=60)
 
             # East vehicles should be halting at RED while North vehicles move through
             east_halting = conn.edge.getLastStepHaltingNumber("E_in")
@@ -134,7 +134,7 @@ class TestSumoDigitalTwin(unittest.TestCase):
                 custom_config=cfg,
             ))
             runner.pause()
-            runner.step_forward(35)
+            runner.step_forward(55)
             snap = runner.get_status()
             # EW demand should exceed NS demand and controller should have switched or selected EW
             self.assertGreater(snap["ai_decision"]["demand_scores"]["EW"], snap["ai_decision"]["demand_scores"]["NS"] * 0.8)

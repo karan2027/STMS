@@ -958,6 +958,14 @@ def discover_tailscale_peers() -> Dict[str, Any]:
                 "note": proc.stderr.strip() or "Tailscale daemon is not connected."
             }
         data = json.loads(proc.stdout)
+        backend_state = data.get("BackendState", "")
+        if backend_state and backend_state != "Running":
+            return {
+                "available": False,
+                "selfIp": None,
+                "peers": [],
+                "note": f"Tailscale on this laptop is not connected (state: {backend_state}). Open Tailscale from the system tray and log in with the same account as your phone."
+            }
         self_ips = (data.get("Self") or {}).get("TailscaleIPs") or []
         peers = []
         for peer in (data.get("Peer") or {}).values():
@@ -1024,11 +1032,49 @@ def discover_ip_webcam_endpoints(
         ]
         effective_timeout = float(timeout_seconds)
 
-    results: List[Dict[str, Any]] = []
-    recommended = None
-    for proto, url in candidates:
+    from concurrent.futures import ThreadPoolExecutor
+
+    def _is_tcp_port_open(target_host: str, target_port: int, timeout_s: float = 1.5) -> bool:
+        try:
+            with socket.create_connection((target_host, target_port), timeout=timeout_s):
+                return True
+        except Exception:
+            return False
+
+    # Fast TCP pre-check per unique port so unreachable phones fail in ~1.5s instead of 20s+
+    port_cache: Dict[Tuple[str, int], bool] = {}
+    if not clean_host.startswith(("http://", "https://", "rtsp://", "rtsps://", "rtmp://")) and not is_youtube_url(clean_host):
+        unique_ports = {port_num}
+        for _, u in candidates:
+            try:
+                parsed_u = urllib.parse.urlsplit(u)
+                if parsed_u.port:
+                    unique_ports.add(int(parsed_u.port))
+            except Exception:
+                pass
+        with ThreadPoolExecutor(max_workers=len(unique_ports)) as ppool:
+            port_results = list(ppool.map(lambda p: (p, _is_tcp_port_open(clean_host, p, 1.5)), unique_ports))
+            for p, ok in port_results:
+                port_cache[(clean_host, p)] = ok
+
+    def _probe_one(item):
+        proto, url = item
+        try:
+            parsed_u = urllib.parse.urlsplit(url)
+            u_port = parsed_u.port or (443 if parsed_u.scheme == "https" else (8554 if parsed_u.scheme in ("rtsp", "rtsps") else 80))
+            if (clean_host, int(u_port)) in port_cache and not port_cache[(clean_host, int(u_port))]:
+                return {
+                    "protocol": proto,
+                    "url": url,
+                    "reachable": False,
+                    "latencyMs": None,
+                    "resolution": None,
+                    "error": f"Port {u_port} on {clean_host} is not reachable (start IP Webcam server on phone)"
+                }
+        except Exception:
+            pass
         probe = probe_stream_availability(url, timeout_seconds=effective_timeout, username=username, password=password)
-        entry = {
+        return {
             "protocol": proto,
             "url": url,
             "reachable": probe["is_reachable"],
@@ -1036,9 +1082,11 @@ def discover_ip_webcam_endpoints(
             "resolution": probe.get("resolution"),
             "error": probe.get("error")
         }
-        results.append(entry)
-        if probe["is_reachable"] and recommended is None:
-            recommended = entry
+
+    with ThreadPoolExecutor(max_workers=min(8, max(1, len(candidates)))) as pool:
+        results: List[Dict[str, Any]] = list(pool.map(_probe_one, candidates))
+
+    recommended = next((entry for entry in results if entry["reachable"]), None)
 
     return {
         "host": clean_host,

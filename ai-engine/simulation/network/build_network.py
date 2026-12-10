@@ -22,31 +22,31 @@ CON_FILE = os.path.join(NETWORK_DIR, "intersection.con.xml")
 NODES_XML = """<?xml version="1.0" encoding="UTF-8"?>
 <nodes xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="http://sumo.dlr.de/xsd/nodes_file.xsd">
     <node id="J0" x="0.0" y="0.0" type="traffic_light" tl="J0"/>
-    <node id="N_ext" x="0.0" y="250.0" type="priority"/>
-    <node id="S_ext" x="0.0" y="-250.0" type="priority"/>
-    <node id="E_ext" x="250.0" y="0.0" type="priority"/>
-    <node id="W_ext" x="-250.0" y="0.0" type="priority"/>
+    <node id="N_ext" x="0.0" y="600.0" type="priority"/>
+    <node id="S_ext" x="0.0" y="-600.0" type="priority"/>
+    <node id="E_ext" x="600.0" y="0.0" type="priority"/>
+    <node id="W_ext" x="-600.0" y="0.0" type="priority"/>
 </nodes>
 """
 
-# Speed 13.89 m/s = 50 km/h urban arterial; 3 lanes per direction, 3.5m lane width
+# Speed 13.89 m/s = 50 km/h urban arterial; 3 lanes per direction, 4.2m wider lane width
 EDGES_XML = """<?xml version="1.0" encoding="UTF-8"?>
 <edges xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="http://sumo.dlr.de/xsd/edges_file.xsd">
     <!-- North Road (approaching from North -> South, exiting South -> North) -->
-    <edge id="N_in"  from="N_ext" to="J0" numLanes="3" speed="13.89" width="3.5" priority="2"/>
-    <edge id="N_out" from="J0" to="N_ext" numLanes="3" speed="13.89" width="3.5" priority="2"/>
+    <edge id="N_in"  from="N_ext" to="J0" numLanes="3" speed="13.89" width="4.2" priority="2"/>
+    <edge id="N_out" from="J0" to="N_ext" numLanes="3" speed="13.89" width="4.2" priority="2"/>
 
     <!-- South Road (approaching from South -> North, exiting North -> South) -->
-    <edge id="S_in"  from="S_ext" to="J0" numLanes="3" speed="13.89" width="3.5" priority="2"/>
-    <edge id="S_out" from="J0" to="S_ext" numLanes="3" speed="13.89" width="3.5" priority="2"/>
+    <edge id="S_in"  from="S_ext" to="J0" numLanes="3" speed="13.89" width="4.2" priority="2"/>
+    <edge id="S_out" from="J0" to="S_ext" numLanes="3" speed="13.89" width="4.2" priority="2"/>
 
     <!-- East Road (approaching from East -> West, exiting West -> East) -->
-    <edge id="E_in"  from="E_ext" to="J0" numLanes="3" speed="13.89" width="3.5" priority="2"/>
-    <edge id="E_out" from="J0" to="E_ext" numLanes="3" speed="13.89" width="3.5" priority="2"/>
+    <edge id="E_in"  from="E_ext" to="J0" numLanes="3" speed="13.89" width="4.2" priority="2"/>
+    <edge id="E_out" from="J0" to="E_ext" numLanes="3" speed="13.89" width="4.2" priority="2"/>
 
     <!-- West Road (approaching from West -> East, exiting East -> West) -->
-    <edge id="W_in"  from="W_ext" to="J0" numLanes="3" speed="13.89" width="3.5" priority="2"/>
-    <edge id="W_out" from="J0" to="W_ext" numLanes="3" speed="13.89" width="3.5" priority="2"/>
+    <edge id="W_in"  from="W_ext" to="J0" numLanes="3" speed="13.89" width="4.2" priority="2"/>
+    <edge id="W_out" from="J0" to="W_ext" numLanes="3" speed="13.89" width="4.2" priority="2"/>
 </edges>
 """
 

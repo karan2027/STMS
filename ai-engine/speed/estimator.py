@@ -95,10 +95,11 @@ class SpeedEstimator:
         rounded_speed = round(speed_kmh, 1)
 
         # Stationary Vehicle Detection: Speed below 3.0 km/h for >= 20 frames (approx 0.7-1.0s)
+        step_delta = max(1, history[-1][0] - history[-2][0])
         if rounded_speed <= 3.0:
-            self.stationary_frames[track_id] = self.stationary_frames.get(track_id, 0) + frame_delta
+            self.stationary_frames[track_id] = self.stationary_frames.get(track_id, 0) + step_delta
         else:
-            self.stationary_frames[track_id] = max(0, self.stationary_frames.get(track_id, 0) - frame_delta * 2)
+            self.stationary_frames[track_id] = max(0, self.stationary_frames.get(track_id, 0) - step_delta * 2)
 
         is_stationary = self.stationary_frames.get(track_id, 0) >= 20
         if is_stationary:

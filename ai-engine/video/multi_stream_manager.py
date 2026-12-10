@@ -16,19 +16,14 @@ import threading
 import requests
 import numpy as np
 from collections import deque
+from datetime import datetime
 from typing import Dict, Any, Optional, List, Tuple
 
 from detection.detector import VehicleDetector
-from detection.emergency_detector import EmergencyVehicleDetector
-from detection.accident_detector import AccidentDetector
-from detection.animal_hazard_detector import AnimalHazardDetector
-from detection.pedestrian_safety_detector import PedestrianSafetyDetector
-from detection.violation_detector import TrafficViolationDetector
 from tracking.tracker import VehicleTracker
 from counting.counter import VehicleCounter
 from speed.estimator import SpeedEstimator
 from traffic.analyzer import TrafficAnalyzer
-from traffic.adaptive_controller import AdaptiveSignalController, ADVISORY_WARNING
 from video.mobile_stream_ingest import (
     MobileStreamWorker,
     grab_snapshot_jpeg,
@@ -158,7 +153,6 @@ class MultiStreamManager:
                 target_classes=self.cfg['detection']['target_classes']
             )
 
-        self.emergency_detector = EmergencyVehicleDetector(confidence_threshold=0.70)
         self.model_capabilities = self.detector.get_capabilities()
         self._emergency_alert_cooldown: Dict[str, float] = {}
 
@@ -169,17 +163,17 @@ class MultiStreamManager:
         self.counters: Dict[str, VehicleCounter] = {}
         self.speed_estimators: Dict[str, SpeedEstimator] = {}
         self.analyzers: Dict[str, TrafficAnalyzer] = {}
-        self.accident_detectors: Dict[str, AccidentDetector] = {}
-        self.animal_detectors: Dict[str, AnimalHazardDetector] = {}
-        self.pedestrian_detectors: Dict[str, PedestrianSafetyDetector] = {}
-        self.violation_detectors: Dict[str, TrafficViolationDetector] = {}
 
         self.stream_metrics: Dict[str, Dict[str, Any]] = {}
         self._annotated_jpegs: Dict[str, bytes] = {}
         self._annotated_seq: Dict[str, int] = {}
         self._annotated_conds: Dict[str, threading.Condition] = {}
         self._wake_event = threading.Event()
+        self._infer_wake_event = threading.Event()
         self._last_processed_seq: Dict[str, int] = {}
+        self._last_preview_seq: Dict[str, int] = {}
+        self._minute_history: Dict[str, Dict[str, Dict[str, Any]]] = {}
+        self._last_cat_totals: Dict[str, Dict[str, int]] = {}
         self._frame_counters: Dict[str, int] = {}
         self._effective_skip: Dict[str, int] = {}
         self._proc_fps_ema: Dict[str, float] = {}
@@ -197,10 +191,12 @@ class MultiStreamManager:
         self._last_line_total: Dict[str, int] = {}
         self._stream_start_ts: Dict[str, float] = {}
         self._processing_errors: Dict[str, List[Dict[str, Any]]] = {}
-
-        # Per-junction controllers + legacy single controller alias
-        self.junction_controllers: Dict[str, AdaptiveSignalController] = {}
-        self.junction_phases_cfg: Dict[str, Optional[List[List[str]]]] = {}
+        self._track_motion: Dict[str, Dict[int, Dict[str, Any]]] = {}
+        self._entry_history: Dict[str, deque] = {}
+        self._exit_history: Dict[str, deque] = {}
+        self._last_dir_totals: Dict[str, Tuple[int, int]] = {}
+        self._resumed_counts: Dict[str, int] = {}
+        self._ever_stopped_ids: Dict[str, set] = {}
 
         # Legacy 4-way setup if stream_sources was passed directly
         self.directions = ["NORTH", "SOUTH", "EAST", "WEST"]
@@ -208,14 +204,6 @@ class MultiStreamManager:
         self._legacy_mode = bool(stream_sources)
 
         if self._legacy_mode:
-            self.controller = AdaptiveSignalController(
-                min_green=15,
-                max_green=75,
-                yellow_time=4,
-                all_red_time=2,
-                target_cycle=120
-            )
-            self.junction_controllers[self.junction_id] = self.controller
             for d in self.directions:
                 url = stream_sources.get(d, "data/videos/traffic_road_01.mp4")
                 if not os.path.isabs(url) and not url.startswith(("rtsp://", "http://", "https://", "rtmp://")):
@@ -232,16 +220,6 @@ class MultiStreamManager:
                 }, auto_start=False)
                 self.approach_telemetry[d] = self._default_metrics(d, d, f"Road {d}", self.junction_id)
         else:
-            self.controller = AdaptiveSignalController(
-                min_green=self.sig_min_green,
-                max_green=self.sig_max_green,
-                yellow_time=self.sig_yellow,
-                all_red_time=self.sig_all_red,
-                max_red_wait=self.sig_max_red_wait,
-                fail_safe_fixed_green=self.sig_fail_safe_green,
-                approaches=[],
-                group_opposing=True
-            )
             # Auto-register any cameras defined via CAMERA_* environment variables
             for env_cam in load_env_camera_configs():
                 try:
@@ -252,6 +230,7 @@ class MultiStreamManager:
 
         self.running = False
         self.processing_thread: Optional[threading.Thread] = None
+        self.preview_thread: Optional[threading.Thread] = None
         self.last_sync_time = 0.0
 
     def _default_metrics(self, stream_id: str, approach: str, road_name: str, junction_id: Optional[str]) -> Dict[str, Any]:
@@ -281,15 +260,34 @@ class MultiStreamManager:
             "detections": [],
             "violations": [],
             "classCounts": {"cars": 0, "motorcycles": 0, "buses": 0, "trucks": 0},
+            "countedByCategory": {"cars": 0, "motorcycles": 0, "buses": 0, "trucks": 0},
+            "trafficHistory": [],
+            "movingCount": 0,
+            "slowMovingCount": 0,
+            "stoppedCount": 0,
+            "stoppedByCategory": {"cars": 0, "motorcycles": 0, "buses": 0, "trucks": 0},
+            "stoppedVehicles": [],
+            "stoppedSessionTotal": 0,
+            "resumedMovementCount": 0,
+            "entriesTotal": 0,
+            "exitsTotal": 0,
+            "entriesPerMinute": 0,
+            "exitsPerMinute": 0,
+            "congestionReason": "Free flow — no active vehicles in monitoring region",
             "streamStatus": "STOPPED",
+            "cameraConnected": False,
+            "aiDetectionRunning": False,
+            "incomingFps": 0.0,
             "processingFps": 0.0,
             "displayedFps": 0.0,
             "effectiveSkip": self.base_process_every_n,
             "frameAgeMs": None,
             "inferAgeMs": None,
             "inferTimeMs": None,
+            "streamLatencyMs": None,
             "pipelineLatencyMs": None,
             "droppedFrames": 0,
+            "lastFrameAt": None,
             "updatedAt": time.time()
         }
 
@@ -341,14 +339,11 @@ class MultiStreamManager:
             density_thresholds=self.cfg.get('density_thresholds'),
             congestion_thresholds=self.cfg.get('congestion_thresholds')
         )
-        self.accident_detectors[sid] = AccidentDetector(buffer_seconds=5)
-        self.animal_detectors[sid] = AnimalHazardDetector()
-        self.pedestrian_detectors[sid] = PedestrianSafetyDetector()
-        stop_line = stream_cfg.get("stopLine")
-        stop_y = int(stop_line["start"][1] * h) if stop_line and stop_line.get("start") else int(0.66 * h)
-        self.violation_detectors[sid] = TrafficViolationDetector(stop_line_y=stop_y)
 
         self._last_processed_seq[sid] = 0
+        self._last_preview_seq[sid] = 0
+        self._minute_history[sid] = {}
+        self._last_cat_totals[sid] = {"car": 0, "motorcycle": 0, "bus": 0, "truck": 0}
         self._frame_counters[sid] = 0
         self._effective_skip[sid] = self.base_process_every_n
         self._proc_fps_ema[sid] = 0.0
@@ -368,44 +363,15 @@ class MultiStreamManager:
         self._last_line_total[sid] = 0
         self._stream_start_ts[sid] = time.time()
         self._processing_errors[sid] = []
+        self._track_motion[sid] = {}
+        self._entry_history[sid] = deque()
+        self._exit_history[sid] = deque()
+        self._last_dir_totals[sid] = (0, 0)
+        self._resumed_counts[sid] = 0
+        self._ever_stopped_ids[sid] = set()
 
     def _sync_junction_controller(self, junction_id: Optional[str]):
-        if not junction_id or self._legacy_mode:
-            return
-        jid = junction_id.upper()
-        # Gather all approaches belonging to this junction
-        approaches = []
-        for s in self.streams.values():
-            if (s.get("junctionId") or "").upper() == jid:
-                app = (s.get("approach") or s["streamId"]).upper()
-                if app not in approaches:
-                    approaches.append(app)
-
-        if not approaches:
-            self.junction_controllers.pop(jid, None)
-            return
-
-        custom_phases = self.junction_phases_cfg.get(jid)
-        if jid not in self.junction_controllers:
-            self.junction_controllers[jid] = AdaptiveSignalController(
-                min_green=self.sig_min_green,
-                max_green=self.sig_max_green,
-                yellow_time=self.sig_yellow,
-                all_red_time=self.sig_all_red,
-                max_red_wait=self.sig_max_red_wait,
-                fail_safe_fixed_green=self.sig_fail_safe_green,
-                approaches=approaches,
-                phases=custom_phases,
-                group_opposing=True,
-                standalone=(len(approaches) <= 1)
-            )
-        else:
-            self.junction_controllers[jid].update_topology(
-                approaches=approaches,
-                phases=custom_phases,
-                group_opposing=True,
-                standalone=(len(approaches) <= 1)
-            )
+        return
 
     def _build_worker(self, cfg_entry: Dict[str, Any]) -> MobileStreamWorker:
         return MobileStreamWorker(
@@ -521,10 +487,6 @@ class MultiStreamManager:
             self.counters.pop(stream_id, None)
             self.speed_estimators.pop(stream_id, None)
             self.analyzers.pop(stream_id, None)
-            self.accident_detectors.pop(stream_id, None)
-            self.animal_detectors.pop(stream_id, None)
-            self.pedestrian_detectors.pop(stream_id, None)
-            self.violation_detectors.pop(stream_id, None)
             self.stream_metrics.pop(stream_id, None)
             self._annotated_jpegs.pop(stream_id, None)
             self._annotated_seq.pop(stream_id, None)
@@ -550,6 +512,12 @@ class MultiStreamManager:
             self._last_line_total.pop(stream_id, None)
             self._stream_start_ts.pop(stream_id, None)
             self._processing_errors.pop(stream_id, None)
+            self._track_motion.pop(stream_id, None)
+            self._entry_history.pop(stream_id, None)
+            self._exit_history.pop(stream_id, None)
+            self._last_dir_totals.pop(stream_id, None)
+            self._resumed_counts.pop(stream_id, None)
+            self._ever_stopped_ids.pop(stream_id, None)
             self._sync_junction_controller(jid)
             return True
 
@@ -603,8 +571,13 @@ class MultiStreamManager:
 
     def start_loop(self):
         if self.running and self.processing_thread and self.processing_thread.is_alive():
+            if not (self.preview_thread and self.preview_thread.is_alive()):
+                self.preview_thread = threading.Thread(target=self._preview_loop, daemon=True)
+                self.preview_thread.start()
             return
         self.running = True
+        self.preview_thread = threading.Thread(target=self._preview_loop, daemon=True)
+        self.preview_thread.start()
         self.processing_thread = threading.Thread(target=self._processing_loop, daemon=True)
         self.processing_thread.start()
 
@@ -755,22 +728,23 @@ class MultiStreamManager:
         for trk in tracks:
             bx1, by1, bx2, by2 = trk["bbox"]
             x1, y1, x2, y2 = int(bx1 * sx), int(by1 * sy), int(bx2 * sx), int(by2 * sy)
-            color = (40, 50, 240) if trk.get("is_stationary") else (60, 220, 50)
+            m_state = trk.get("movement_state", "STOPPED" if trk.get("is_stationary") else "MOVING")
+            if m_state == "STOPPED":
+                color = (40, 50, 240)
+            elif m_state == "SLOW_MOVING":
+                color = (0, 200, 255)
+            else:
+                color = (60, 220, 50)
             cv2.rectangle(preview, (x1, y1), (x2, y2), color, 1)
             conf_pct = int(round(float(trk.get("confidence", 0.0)) * 100))
             spd_txt = f" {trk.get('speed_kmh', 0):.0f}km/h" if is_speed_calib else ""
-            lbl = f"#{trk['track_id']} {trk.get('class_name', 'veh')} {conf_pct}%{spd_txt}"
+            stop_txt = f" STOP {trk.get('stopped_duration_sec', 0):.0f}s" if m_state == "STOPPED" else (" SLOW" if m_state == "SLOW_MOVING" else "")
+            lbl = f"#{trk['track_id']} {trk.get('class_name', 'veh')} {conf_pct}%{spd_txt}{stop_txt}"
             cv2.putText(preview, lbl, (x1, max(14, y1 - 4)), cv2.FONT_HERSHEY_SIMPLEX, 0.38, color, 1, cv2.LINE_AA)
 
         approach = cfg["approach"]
-        jid = cfg.get("junctionId")
-        sig_txt = "AI INIT" if warming else "ADVISORY"
-        sig_col = (200, 200, 200)
-        if not warming and jid and jid in self.junction_controllers:
-            dec = self.junction_controllers[jid].get_current_signal_states().get("approachesDecision", {}).get(approach)
-            if dec:
-                sig_txt = f"{dec['state']} ({dec['secondsRemaining']}s)"
-                sig_col = (50, 220, 80) if dec["state"] == "GREEN" else ((0, 215, 255) if dec["state"] == "YELLOW" else (60, 60, 245))
+        sig_txt = "AI INIT" if warming else "LIVE"
+        sig_col = (200, 200, 200) if warming else (50, 220, 80)
 
         banner_h = max(28, int(round(32 * max(0.75, sy))))
         cv2.rectangle(preview, (0, 0), (pw, banner_h), (14, 17, 23), -1)
@@ -823,34 +797,12 @@ class MultiStreamManager:
         self._frame_counters[sid] = self._frame_counters.get(sid, 0) + 1
         f_idx = self._frame_counters[sid]
 
+        # AI inference runs on its own dedicated thread (_processing_loop); preview
+        # rendering is decoupled into _preview_loop so YOLO never blocks video streaming.
         skip = self._effective_skip.get(sid, self.base_process_every_n)
-        do_infer = (f_idx % skip == 0 or f_idx == 1)
-
-        # Do not block preview rendering while YOLO is warming up or busy on another stream
-        acquired_model = False
-        if do_infer:
-            acquired_model = self._model_lock.acquire(blocking=False)
-            if not acquired_model:
-                do_infer = False
-
-        if not do_infer:
+        acquired_model = self._model_lock.acquire(blocking=False)
+        if not acquired_model:
             self._manager_dropped_frames[sid] = self._manager_dropped_frames.get(sid, 0) + 1
-            if self.render_skipped_frames or sid not in self._annotated_jpegs:
-                prev_m = self.stream_metrics.get(sid, {})
-                self._render_annotated_preview(
-                    sid,
-                    cfg,
-                    frame,
-                    self._last_tracks.get(sid, []),
-                    w,
-                    h,
-                    capture_mono,
-                    active_in_roi=prev_m.get("activeVehicles", 0),
-                    queue_count=prev_m.get("queueCount", 0),
-                    congestion=prev_m.get("congestionLevel", "LOW"),
-                    is_speed_calib=self.speed_estimators[sid].is_calibrated,
-                    warming=(not self._model_warmed and len(self._last_tracks.get(sid, [])) == 0),
-                )
             return
 
         # ROI polygon in frame pixels
@@ -896,119 +848,131 @@ class MultiStreamManager:
             queue_count = 0
             speeds = []
             class_breakdown = {"cars": 0, "motorcycles": 0, "buses": 0, "trucks": 0}
+            moving_count = 0
+            slow_moving_count = 0
+            stopped_count = 0
+            stopped_by_category = {"cars": 0, "motorcycles": 0, "buses": 0, "trucks": 0}
+            stopped_vehicles_list = []
             has_emergency = False
             emergency_type = "NONE"
             new_violations = []
 
+            now_motion_ts = time.time()
+            frame_h, frame_w = frame.shape[:2]
+            frame_diag = float(np.hypot(frame_w, frame_h))
+            stationary_tol_px = max(6.0, 0.012 * frame_diag)
+            slow_px_per_sec = max(12.0, 0.025 * frame_diag)
+            is_speed_calib_loop = self.speed_estimators[sid].is_calibrated
+            motion_map = self._track_motion.setdefault(sid, {})
+            ever_stopped = self._ever_stopped_ids.setdefault(sid, set())
+
             for trk in tracks:
                 cx, cy = trk['centroid']
+                tid = trk['track_id']
                 in_roi = cv2.pointPolygonTest(roi_poly, (float(cx), float(cy)), False) >= 0
-                if in_roi:
-                    active_in_roi += 1
 
                 cls_name = trk.get('class_name', '').lower()
-                if 'car' in cls_name:
-                    class_breakdown['cars'] += 1
-                elif 'motorcycle' in cls_name or 'bike' in cls_name:
-                    class_breakdown['motorcycles'] += 1
+                if 'motorcycle' in cls_name or 'bike' in cls_name or 'bicycle' in cls_name:
+                    cat_key = 'motorcycles'
                 elif 'bus' in cls_name:
-                    class_breakdown['buses'] += 1
+                    cat_key = 'buses'
                 elif 'truck' in cls_name:
-                    class_breakdown['trucks'] += 1
+                    cat_key = 'trucks'
+                else:
+                    cat_key = 'cars'
 
                 spd_info = self.speed_estimators[sid].estimate_speed(
-                    track_id=trk['track_id'],
+                    track_id=tid,
                     current_frame_idx=f_idx,
                     current_centroid=trk['centroid']
                 )
                 spd = spd_info.get('speed_kmh', 0.0)
                 trk['speed_kmh'] = spd
-                trk['is_stationary'] = spd_info.get('is_stationary', False)
-                if spd > 0:
-                    speeds.append(spd)
 
-                if in_roi and (spd_info.get('is_stationary', False) or spd < 5.0):
-                    queue_count += 1
+                m_state = motion_map.get(tid)
+                if m_state is None:
+                    m_state = {
+                        "anchor_pos": (float(cx), float(cy)),
+                        "last_move_ts": now_motion_ts,
+                        "prev_pos": (float(cx), float(cy)),
+                        "prev_ts": now_motion_ts,
+                        "last_seen_ts": now_motion_ts,
+                        "stopped_since_ts": None,
+                        "state": "MOVING",
+                        "obs_frames": 1,
+                    }
+                    motion_map[tid] = m_state
+                else:
+                    m_state["obs_frames"] += 1
+                    m_state["last_seen_ts"] = now_motion_ts
+                    disp_anchor = float(np.hypot(cx - m_state["anchor_pos"][0], cy - m_state["anchor_pos"][1]))
+                    step_dt = max(0.05, now_motion_ts - m_state["prev_ts"])
+                    px_per_sec = float(np.hypot(cx - m_state["prev_pos"][0], cy - m_state["prev_pos"][1])) / step_dt
+                    m_state["prev_pos"] = (float(cx), float(cy))
+                    m_state["prev_ts"] = now_motion_ts
+
+                    if disp_anchor > stationary_tol_px:
+                        if m_state["state"] == "STOPPED":
+                            self._resumed_counts[sid] = self._resumed_counts.get(sid, 0) + 1
+                        m_state["anchor_pos"] = (float(cx), float(cy))
+                        m_state["last_move_ts"] = now_motion_ts
+                        m_state["stopped_since_ts"] = None
+                        if (is_speed_calib_loop and 0 < spd < 15.0) or (not is_speed_calib_loop and px_per_sec < slow_px_per_sec):
+                            m_state["state"] = "SLOW_MOVING"
+                        else:
+                            m_state["state"] = "MOVING"
+                    else:
+                        if (now_motion_ts - m_state["last_move_ts"]) >= 2.0 and m_state["obs_frames"] >= 2:
+                            m_state["state"] = "STOPPED"
+                            if m_state["stopped_since_ts"] is None:
+                                m_state["stopped_since_ts"] = m_state["last_move_ts"]
+                            ever_stopped.add(tid)
+
+                cur_m_state = m_state["state"]
+                stop_dur = round(max(0.0, now_motion_ts - m_state["stopped_since_ts"]), 1) if (cur_m_state == "STOPPED" and m_state["stopped_since_ts"]) else 0.0
+                trk['movement_state'] = cur_m_state
+                trk['is_stationary'] = (cur_m_state == "STOPPED")
+                trk['stopped_duration_sec'] = stop_dur
+
+                if in_roi:
+                    active_in_roi += 1
+                    class_breakdown[cat_key] += 1
+                    if spd > 0:
+                        speeds.append(spd)
+                    if cur_m_state == "STOPPED":
+                        stopped_count += 1
+                        stopped_by_category[cat_key] += 1
+                        queue_count += 1
+                        stopped_vehicles_list.append({
+                            "trackId": tid,
+                            "category": cat_key[:-1] if cat_key != "buses" else "bus",
+                            "stoppedStartTime": datetime.fromtimestamp(m_state["stopped_since_ts"]).isoformat() if m_state["stopped_since_ts"] else None,
+                            "stoppedDurationSec": stop_dur,
+                            "movementState": "STOPPED",
+                            "cameraId": sid,
+                            "approach": cfg["approach"],
+                        })
+                    elif cur_m_state == "SLOW_MOVING":
+                        slow_moving_count += 1
+                    else:
+                        moving_count += 1
+
+            # Prune tracks missing > 4s (preserves stopped timers across brief occlusion)
+            stale_tids = [k for k, v in motion_map.items() if (now_motion_ts - v["last_seen_ts"]) > 4.0]
+            for k in stale_tids:
+                motion_map.pop(k, None)
 
             # Connected detectors (each switchable in config)
             approach = cfg["approach"]
             jid = cfg.get("junctionId")
-
-            # Emergency detection: only report detections from a genuinely trained model (or explicit test simulator)
-            if self._legacy_mode:
-                sim_type = self.emergency_detector.is_simulated_active(approach)
-                if sim_type:
-                    has_emergency = True
-                    emergency_type = sim_type
-            elif self.enabled_detectors["emergency"] and self.model_capabilities.get("emergencyClassesSupported"):
-                em_preds = self.detector.detect_emergency_vehicles(frame)
-                if em_preds:
-                    best_em = max(em_preds, key=lambda x: x["confidence"])
-                    has_emergency = True
-                    emergency_type = best_em["vehicle_type"]
-                    now_ts = time.time()
-                    if now_ts - self._emergency_alert_cooldown.get(sid, 0.0) >= 15.0:
-                        self._emergency_alert_cooldown[sid] = now_ts
-                        self._recent_events[sid].append({
-                            "type": "EMERGENCY",
-                            "vehicleType": emergency_type,
-                            "confidence": best_em["confidence"],
-                            "approach": approach,
-                            "timestamp": now_ts
-                        })
         finally:
             if acquired_model:
                 self._model_lock.release()
 
         accident_detected = False
-        if self.enabled_detectors["accident"]:
-            incidents = self.accident_detectors[sid].process_tracks(tracks, frame=frame)
-            if incidents:
-                accident_detected = True
-                for inc in incidents:
-                    self._recent_events[sid].append({"type": "ACCIDENT", **inc})
-
         ped_occupied = False
-        if self.enabled_detectors["pedestrian"]:
-            ped_res = self.pedestrian_detectors[sid].analyze_pedestrians(tracks)
-            ped_occupied = bool(ped_res.get("crosswalk_occupied", False))
-
         animal_detected = False
-        if self.enabled_detectors["animal"]:
-            _, animals = self.animal_detectors[sid].filter_raw_detections(tracks)
-            if animals:
-                hazards = self.animal_detectors[sid].update(animals)
-                animal_detected = len(hazards) > 0
-
-        # Experimental signal light HSV reader
         exp_light = "UNKNOWN"
-        if self.enabled_detectors["signal_light_hsv"] and cfg.get("signalLightRoi"):
-            exp_light = classify_signal_light_hsv(frame, cfg["signalLightRoi"])
-
-        if self.enabled_detectors["violation"]:
-            # Use real experimental light if calibrated, else controller decision state
-            ctrl_state = "UNKNOWN"
-            if jid and jid in self.junction_controllers:
-                ctrl_state = self.junction_controllers[jid].get_current_signal_states().get("signalStates", {}).get(approach, "UNKNOWN")
-            effective_red = (exp_light == "RED") or (exp_light == "UNKNOWN" and ctrl_state == "RED")
-            prev_map = self._prev_bboxes[sid]
-            for trk in tracks:
-                tid = trk["track_id"]
-                if effective_red:
-                    v = self.violation_detectors[sid].check_red_light_jump(
-                        tid, trk["bbox"], prev_map.get(tid), "RED"
-                    )
-                    if v:
-                        v["experimentalSignalSource"] = "HSV_ROI" if exp_light == "RED" else "VIRTUAL_SIGNAL"
-                        new_violations.append(v)
-                if trk.get("speed_kmh", 0.0) > 0:
-                    ov = self.violation_detectors[sid].check_overspeeding(tid, trk["speed_kmh"])
-                    if ov:
-                        new_violations.append(ov)
-                prev_map[tid] = trk["bbox"]
-            if len(prev_map) > 300:
-                active_ids = {trk["track_id"] for trk in tracks}
-                self._prev_bboxes[sid] = {k: v for k, v in prev_map.items() if k in active_ids}
         if len(self._recent_events.get(sid, [])) > 50:
             del self._recent_events[sid][:-50]
 
@@ -1039,18 +1003,94 @@ class MultiStreamManager:
             hist.popleft()
         interval_count = int(sum(c for _, c in hist))
         vehicles_per_min = float(interval_count)
-        flow_vph = self.analyzers[sid].calculate_flow_rate(counts["total"], max(1.0, f_idx / 10.0))
+
+        dir_a = int(counts.get("direction_a", 0))
+        dir_b = int(counts.get("direction_b", 0))
+        prev_a, prev_b = self._last_dir_totals.get(sid, (0, 0))
+        self._last_dir_totals[sid] = (dir_a, dir_b)
+        e_hist = self._entry_history.setdefault(sid, deque())
+        x_hist = self._exit_history.setdefault(sid, deque())
+        if dir_a > prev_a:
+            e_hist.append((now_ts, dir_a - prev_a))
+        if dir_b > prev_b:
+            x_hist.append((now_ts, dir_b - prev_b))
+        while e_hist and e_hist[0][0] < cutoff_60s:
+            e_hist.popleft()
+        while x_hist and x_hist[0][0] < cutoff_60s:
+            x_hist.popleft()
+        entries_per_min = int(sum(c for _, c in e_hist))
+        exits_per_min = int(sum(c for _, c in x_hist))
+
+        flow_elapsed = max(1.0, now_ts - self._stream_start_ts.setdefault(sid, now_ts))
+        flow_vph = self.analyzers[sid].calculate_flow_rate(counts["total"], flow_elapsed)
+
+        # Congestion reason (never confuse a single stopped vehicle with road congestion)
+        if active_in_roi == 0:
+            congestion_reason = "Free flow — no active vehicles in monitoring region"
+        elif stopped_count == 1 and active_in_roi <= 3:
+            congestion_reason = "1 stopped vehicle — normal stop, not road congestion"
+            if congestion in ("HIGH", "SEVERE"):
+                congestion = "LOW"
+        elif congestion in ("HIGH", "SEVERE"):
+            congestion_reason = f"{stopped_count} stopped & {slow_moving_count} slow-moving out of {active_in_roi} vehicles in ROI"
+        else:
+            congestion_reason = f"{active_in_roi} active ({moving_count} moving, {slow_moving_count} slow, {stopped_count} stopped)"
 
         w_obj = self.workers.get(sid)
         w_status = w_obj.compute_health_status() if w_obj else "OFFLINE"
         total_dropped = (w_obj.dropped_frames if w_obj else 0) + self._manager_dropped_frames.get(sid, 0)
+
+        # Cumulative per-category counts from VehicleCounter (each track_id counted once)
+        counted_by_cat = {
+            "cars": int(counts.get("car", 0)),
+            "motorcycles": int(counts.get("motorcycle", 0)),
+            "buses": int(counts.get("bus", 0)),
+            "trucks": int(counts.get("truck", 0)),
+        }
+        prev_cat = self._last_cat_totals.setdefault(sid, {"car": 0, "motorcycle": 0, "bus": 0, "truck": 0})
+        d_car = max(0, counted_by_cat["cars"] - prev_cat["car"])
+        d_moto = max(0, counted_by_cat["motorcycles"] - prev_cat["motorcycle"])
+        d_bus = max(0, counted_by_cat["buses"] - prev_cat["bus"])
+        d_truck = max(0, counted_by_cat["trucks"] - prev_cat["truck"])
+        self._last_cat_totals[sid] = {
+            "car": counted_by_cat["cars"],
+            "motorcycle": counted_by_cat["motorcycles"],
+            "bus": counted_by_cat["buses"],
+            "truck": counted_by_cat["trucks"],
+        }
+
+        # Real minute-by-minute traffic history bucketed by wall-clock HH:MM
+        minute_key = datetime.fromtimestamp(now_ts).strftime("%H:%M")
+        m_hist = self._minute_history.setdefault(sid, {})
+        if minute_key not in m_hist:
+            m_hist[minute_key] = {
+                "timeLabel": minute_key,
+                "timestamp": int(now_ts // 60 * 60),
+                "total": 0,
+                "cars": 0,
+                "motorcycles": 0,
+                "buses": 0,
+                "trucks": 0,
+            }
+            if len(m_hist) > 30:
+                oldest_key = next(iter(m_hist))
+                m_hist.pop(oldest_key, None)
+        bucket = m_hist[minute_key]
+        bucket["cars"] += d_car
+        bucket["motorcycles"] += d_moto
+        bucket["buses"] += d_bus
+        bucket["trucks"] += d_truck
+        bucket["total"] += (d_car + d_moto + d_bus + d_truck)
+        traffic_history = list(m_hist.values())
 
         live_detections = [
             {
                 "trackId": trk["track_id"],
                 "className": trk.get("class_name", "vehicle"),
                 "confidence": round(float(trk.get("confidence", 0.0)), 3),
-                "bbox": trk["bbox"]
+                "bbox": trk["bbox"],
+                "movementState": trk.get("movement_state", "MOVING"),
+                "stoppedDurationSec": trk.get("stopped_duration_sec", 0.0),
             }
             for trk in tracks[:30]
         ]
@@ -1071,6 +1111,7 @@ class MultiStreamManager:
             "flowRateVph": flow_vph,
             "densityLevel": density,
             "congestionLevel": congestion,
+            "congestionReason": congestion_reason,
             "hasEmergencyVehicle": has_emergency,
             "emergencyType": emergency_type,
             "emergencyDetectionSupported": self.model_capabilities.get("emergencyClassesSupported", False),
@@ -1081,48 +1122,98 @@ class MultiStreamManager:
             "detections": live_detections,
             "violations": new_violations,
             "classCounts": class_breakdown,
+            "countedByCategory": counted_by_cat,
+            "trafficHistory": traffic_history,
+            "movingCount": moving_count,
+            "slowMovingCount": slow_moving_count,
+            "stoppedCount": stopped_count,
+            "stoppedByCategory": stopped_by_category,
+            "stoppedVehicles": stopped_vehicles_list,
+            "stoppedSessionTotal": len(self._ever_stopped_ids.get(sid, set())),
+            "resumedMovementCount": self._resumed_counts.get(sid, 0),
+            "entriesTotal": dir_a,
+            "exitsTotal": dir_b,
+            "entriesPerMinute": entries_per_min,
+            "exitsPerMinute": exits_per_min,
             "streamStatus": w_status,
+            "cameraConnected": bool(w_obj.is_connected) if w_obj else False,
+            "aiDetectionRunning": bool(self.running and self._model_warmed),
+            "incomingFps": float(w_obj.fps) if w_obj else 0.0,
             "processingFps": self._proc_fps_ema.get(sid, 0.0),
             "displayedFps": self._disp_fps_ema.get(sid, 0.0),
             "effectiveSkip": self._effective_skip.get(sid, self.base_process_every_n),
             "frameAgeMs": self._frame_age_ms.get(sid),
             "inferAgeMs": self._infer_age_ms.get(sid),
             "inferTimeMs": self._infer_time_ms.get(sid),
+            "streamLatencyMs": float(w_obj.latency_ms) if (w_obj and w_obj.latency_ms is not None) else None,
             "pipelineLatencyMs": self._pipeline_latency_ms.get(sid),
             "droppedFrames": total_dropped,
+            "lastFrameAt": w_obj.last_frame_at if w_obj else None,
             "updatedAt": time.time()
         }
         self.stream_metrics[sid] = metrics
         if self._legacy_mode and approach in self.approach_telemetry:
             self.approach_telemetry[approach] = metrics
 
-        if has_emergency and jid and jid in self.junction_controllers:
-            ctrl = self.junction_controllers[jid]
-            if not ctrl.emergency_active:
-                ctrl.trigger_emergency_preemption(approach=approach, vehicle_type=emergency_type)
-                if self.sync_with_backend:
-                    self._sync_emergency_with_backend(approach, emergency_type)
+    def _preview_loop(self):
+        """Dedicated low-latency preview loop decoupled from YOLO inference."""
+        while self.running:
+            self._wake_event.wait(timeout=0.025)
+            self._wake_event.clear()
+            if not self.running:
+                break
 
-        # Render annotated preview frame (downscaled first for low-latency encoding)
-        self._render_annotated_preview(
-            sid,
-            cfg,
-            frame,
-            tracks,
-            w,
-            h,
-            capture_mono,
-            active_in_roi=active_in_roi,
-            queue_count=queue_count,
-            congestion=congestion,
-            is_speed_calib=is_speed_calib,
-        )
+            # Signal AI inference thread immediately without blocking preview rendering
+            self._infer_wake_event.set()
+
+            with self._registry_lock:
+                stream_ids = list(self.streams.keys())
+
+            for sid in stream_ids:
+                worker = self.workers.get(sid)
+                cfg = self.streams.get(sid)
+                if not worker or not cfg:
+                    continue
+                health = worker.compute_health_status()
+                m = self.stream_metrics.get(sid)
+                if m is not None:
+                    m["streamStatus"] = health
+                    m["cameraConnected"] = bool(worker.is_connected)
+                    m["incomingFps"] = float(worker.fps)
+                    m["streamLatencyMs"] = float(worker.latency_ms) if worker.latency_ms is not None else None
+                    m["lastFrameAt"] = worker.last_frame_at
+                    m["aiDetectionRunning"] = bool(self.running and self._model_warmed)
+                    m["droppedFrames"] = int(worker.dropped_frames) + int(self._manager_dropped_frames.get(sid, 0))
+
+                frame, seq, capture_mono, _ = worker.get_latest_frame_packet()
+                if frame is None or seq == self._last_preview_seq.get(sid, 0):
+                    continue
+                self._last_preview_seq[sid] = seq
+                h, w = frame.shape[:2]
+                prev_m = self.stream_metrics.get(sid, {})
+                try:
+                    self._render_annotated_preview(
+                        sid,
+                        cfg,
+                        frame,
+                        self._last_tracks.get(sid, []),
+                        w,
+                        h,
+                        capture_mono,
+                        active_in_roi=prev_m.get("activeVehicles", 0),
+                        queue_count=prev_m.get("queueCount", 0),
+                        congestion=prev_m.get("congestionLevel", "LOW"),
+                        is_speed_calib=self.speed_estimators[sid].is_calibrated if sid in self.speed_estimators else False,
+                        warming=(not self._model_warmed and len(self._last_tracks.get(sid, [])) == 0),
+                    )
+                except Exception as exc:
+                    logger.debug(f"[{sid}] Preview render skipped: {exc}")
 
     def _processing_loop(self):
         last_controller_tick = 0.0
         while self.running:
-            self._wake_event.wait(timeout=0.04)
-            self._wake_event.clear()
+            self._infer_wake_event.wait(timeout=0.04)
+            self._infer_wake_event.clear()
             if not self.running:
                 break
 
@@ -1137,8 +1228,11 @@ class MultiStreamManager:
                 if sid in self.stream_metrics:
                     self.stream_metrics[sid]["streamStatus"] = health
                 frame, seq, capture_mono, _ = worker.get_latest_frame_packet()
-                if frame is None or seq == self._last_processed_seq.get(sid, 0):
+                prev_seq = self._last_processed_seq.get(sid, 0)
+                if frame is None or seq == prev_seq:
                     continue
+                if prev_seq > 0 and seq > prev_seq + 1:
+                    self._manager_dropped_frames[sid] = self._manager_dropped_frames.get(sid, 0) + (seq - prev_seq - 1)
                 self._last_processed_seq[sid] = seq
                 try:
                     self._process_single_stream_frame(sid, frame, seq, capture_mono=capture_mono)
@@ -1149,57 +1243,12 @@ class MultiStreamManager:
                     if len(errs) > 10:
                         del errs[:-10]
 
-            # Tick junction controllers at ~10 Hz cadence
-            now_mono = time.monotonic()
-            if (now_mono - last_controller_tick) >= 0.09:
-                last_controller_tick = now_mono
-                with self._registry_lock:
-                    jids = list(self.junction_controllers.keys())
-
-                for jid in jids:
-                    ctrl = self.junction_controllers[jid]
-                    j_tele: Dict[str, Dict[str, Any]] = {}
-                    with self._registry_lock:
-                        for sid, cfg in self.streams.items():
-                            if (cfg.get("junctionId") or "").upper() == jid:
-                                app = cfg["approach"]
-                                m = dict(self.stream_metrics.get(sid, {}))
-                                if sid in self.workers:
-                                    m["streamStatus"] = self.workers[sid].compute_health_status()
-                                j_tele[app] = m
-                    signal_state = ctrl.tick(j_tele)
-                    if self._legacy_mode and jid == self.junction_id and self.sync_with_backend and (time.time() - self.last_sync_time >= 1.5):
-                        self._sync_phase_with_backend(signal_state)
-                        self.last_sync_time = time.time()
-
     def get_junction_decision(self, junction_id: str) -> Optional[Dict[str, Any]]:
-        jid = junction_id.upper()
-        ctrl = self.junction_controllers.get(jid)
-        if not ctrl:
-            return None
-        j_tele: Dict[str, Dict[str, Any]] = {}
-        with self._registry_lock:
-            for sid, cfg in self.streams.items():
-                if (cfg.get("junctionId") or "").upper() == jid:
-                    app = cfg["approach"]
-                    m = dict(self.stream_metrics.get(sid, {}))
-                    if sid in self.workers:
-                        m["streamStatus"] = self.workers[sid].compute_health_status()
-                    j_tele[app] = m
-        decision = ctrl.get_current_signal_states(telemetry=j_tele)
-        webster = ctrl.calculate_webster_allocations(j_tele)
-        decision["junctionId"] = jid
-        decision["websterCalculations"] = webster
-        decision["timestamp"] = time.time()
-        return decision
+        return None
 
     def get_live_overview(self) -> Dict[str, Any]:
         streams = self.list_streams()
         decisions = {}
-        for jid in list(self.junction_controllers.keys()):
-            dec = self.get_junction_decision(jid)
-            if dec:
-                decisions[jid] = dec
         recent_errors = []
         for sid, err_list in self._processing_errors.items():
             recent_errors.extend(err_list[-5:])
@@ -1212,7 +1261,7 @@ class MultiStreamManager:
                 })
         recent_errors.sort(key=lambda x: x.get("timestamp", 0), reverse=True)
         return {
-            "advisoryNotice": ADVISORY_WARNING,
+            "advisoryNotice": "Live video monitoring & AI vehicle analytics",
             "modelCapabilities": self.model_capabilities,
             "streamsCount": len(streams),
             "streams": streams,
@@ -1248,47 +1297,30 @@ class MultiStreamManager:
             pass
 
     def set_simulated_emergency(self, approach: str, vehicle_type: str = "AMBULANCE", duration_seconds: float = 30.0):
-        self.emergency_detector.set_simulated_emergency(approach, vehicle_type, duration_seconds)
-        self.trigger_emergency(approach, vehicle_type)
+        return None
 
     def clear_simulated_emergency(self, approach: Optional[str] = None):
-        self.emergency_detector.clear_simulated_emergency(approach)
-        self.clear_emergency()
+        return None
 
     def get_telemetry_snapshot(self) -> Dict[str, Any]:
-        signals = self.controller.get_current_signal_states()
-        webster_data = self.controller.calculate_webster_allocations(self.approach_telemetry)
         return {
             "junctionId": self.junction_id,
             "timestamp": time.time(),
-            "signalControl": signals,
-            "websterCalculations": webster_data,
             "approaches": self.approach_telemetry,
-            "emergencyStatus": {
-                "isActive": self.controller.emergency_active,
-                "approach": self.controller.emergency_approach,
-                "vehicleType": self.controller.emergency_vehicle_type,
-                "startedAt": self.controller.emergency_started_at
-            }
         }
 
     def trigger_emergency(self, approach: str, vehicle_type: str = "AMBULANCE") -> Dict[str, Any]:
-        res = self.controller.trigger_emergency_preemption(approach, vehicle_type)
-        if self.sync_with_backend:
-            self._sync_emergency_with_backend(approach, vehicle_type)
-        return res
+        return {"isActive": False}
 
     def clear_emergency(self) -> Dict[str, Any]:
-        res = self.controller.clear_emergency_preemption()
-        if self.sync_with_backend:
-            try:
-                requests.post(f"{self.backend_api_url}/api/junctions/{self.junction_id}/emergency/clear", timeout=1.0)
-            except Exception:
-                pass
-        return res
+        return {"isActive": False}
 
     def stop(self):
         self.running = False
+        self._wake_event.set()
+        self._infer_wake_event.set()
+        if self.preview_thread and self.preview_thread.is_alive():
+            self.preview_thread.join(timeout=2.0)
         if self.processing_thread and self.processing_thread.is_alive():
             self.processing_thread.join(timeout=2.0)
         with self._registry_lock:

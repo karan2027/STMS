@@ -10,11 +10,9 @@ const AccidentEvent = require('../models/AccidentEvent');
 const PoliceOfficer = require('../models/PoliceOfficer');
 const AnimalHazard = require('../models/AnimalHazard');
 const ViolationRecord = require('../models/ViolationRecord');
-const ANPRRecord = require('../models/ANPRRecord');
 const GreenCorridor = require('../models/GreenCorridor');
 const TrafficPrediction = require('../models/TrafficPrediction');
 const Alert = require('../models/Alert');
-const EnvironmentalTelemetry = require('../models/EnvironmentalTelemetry');
 const SignalDecision = require('../models/SignalDecision');
 
 function sanitizeCamera(cam) {
@@ -557,21 +555,9 @@ const memoryStore = {
   accidents: [],
   animalHazards: [],
   violations: [],
-  anprRecords: [],
   greenCorridors: [],
   predictions: [],
   alerts: [],
-  environmentalTelemetry: [
-    {
-      junctionId: 'JUNC001',
-      timestamp: new Date(),
-      cumulativeIdleTimeReducedSeconds: 14250,
-      co2PreventedKg: 11.52,
-      fuelSavedLitres: 4.98,
-      pm25ReducedGrams: 5.70,
-      vehiclesBenefitedCount: 842
-    }
-  ],
   trafficReadings: [],
   analysisJobs: [],
   signalDecisions: []
@@ -1370,40 +1356,6 @@ class DBStore {
     return indianPlateRegex.test(clean);
   }
 
-  static async getANPRRecords({ plateNumber, limit = 50 } = {}) {
-    if (isDbConnected()) {
-      const filter = {};
-      if (plateNumber) filter.plateText = new RegExp(plateNumber, 'i');
-      return await ANPRRecord.find(filter).sort({ timestamp: -1 }).limit(parseInt(limit, 10));
-    }
-    let list = [...memoryStore.anprRecords];
-    if (plateNumber) {
-      list = list.filter(r => r.plateText.includes(plateNumber.toUpperCase()));
-    }
-    return list.slice(0, parseInt(limit, 10));
-  }
-
-  static async createANPRRecord(data) {
-    const recordId = data.recordId || `ANPR_${Date.now()}`;
-    const cleanPlate = (data.plateText || 'UNKNOWN').toUpperCase();
-    const isValid = DBStore.validateIndianPlate(cleanPlate);
-
-    const payload = {
-      ...data,
-      recordId,
-      plateText: cleanPlate,
-      isFormatValid: isValid,
-      timestamp: data.timestamp || new Date(),
-      createdAt: new Date()
-    };
-
-    if (isDbConnected()) {
-      return await ANPRRecord.create(payload);
-    }
-    memoryStore.anprRecords.unshift(payload);
-    return payload;
-  }
-
   static async getViolations({ junctionId, violationType, reviewStatus, limit = 50 } = {}) {
     if (isDbConnected()) {
       const filter = {};
@@ -1681,25 +1633,6 @@ class DBStore {
   }
 
   // ==========================================
-  // ENVIRONMENTAL TELEMETRY & CARBON SAVINGS
-  // ==========================================
-  static async getEnvironmentalTelemetry(junctionId = 'JUNC001') {
-    if (isDbConnected()) {
-      return await EnvironmentalTelemetry.find({ junctionId }).sort({ timestamp: -1 }).limit(10);
-    }
-    return memoryStore.environmentalTelemetry.filter(e => e.junctionId === junctionId);
-  }
-
-  static async recordEnvironmentalTelemetry(data) {
-    if (isDbConnected()) {
-      return await EnvironmentalTelemetry.create(data);
-    }
-    const item = { ...data, timestamp: new Date() };
-    memoryStore.environmentalTelemetry.unshift(item);
-    return item;
-  }
-
-  // ==========================================
   // SIGNAL DECISION AUDIT LOGS (PART 5)
   // ==========================================
   static async recordSignalDecision(data) {
@@ -1734,8 +1667,7 @@ class DBStore {
   static getInitialSeedData() {
     return {
       junctions: memoryStore.junctions,
-      policeOfficers: memoryStore.policeOfficers,
-      environmentalTelemetry: memoryStore.environmentalTelemetry
+      policeOfficers: memoryStore.policeOfficers
     };
   }
 }

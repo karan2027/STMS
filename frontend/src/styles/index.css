@@ -656,6 +656,13 @@ img, video, canvas, svg {
   background-color: var(--bg-canvas);
 }
 
+.page-content > * {
+  width: 100%;
+  max-width: 1520px;
+  margin-left: auto;
+  margin-right: auto;
+}
+
 .page-container {
   width: 100%;
   max-width: 1520px;
@@ -875,6 +882,7 @@ img, video, canvas, svg {
    -------------------------------------------------------------------------- */
 .video-box {
   width: 100%;
+  max-height: clamp(220px, 46vh, 480px);
   border-radius: var(--radius-md);
   overflow: hidden;
   background: var(--video-bg);
@@ -883,9 +891,11 @@ img, video, canvas, svg {
   box-shadow: var(--shadow-sm);
 }
 
+.video-box img,
+.video-box video,
 .video-element {
   width: 100%;
-  max-height: 440px;
+  max-height: clamp(220px, 46vh, 480px);
   display: block;
   object-fit: contain;
   background-color: var(--video-bg);
@@ -1224,6 +1234,8 @@ select.form-select, select.input-select, select.field-control {
   position: relative;
   width: 100%;
   aspect-ratio: 16 / 9;
+  min-height: 200px;
+  max-height: clamp(220px, 42vh, 460px);
   background-color: var(--video-bg);
   display: flex;
   align-items: center;
@@ -1410,7 +1422,10 @@ select.form-select, select.input-select, select.field-control {
 .h-7 { height: 1.75rem; }
 .h-14 { height: 3.5rem; }
 .h-\[320px\] { height: 320px; }
-.aspect-video { aspect-ratio: 16 / 9; }
+.aspect-video {
+  aspect-ratio: 16 / 9;
+  max-height: clamp(220px, 46vh, 480px);
+}
 .min-w-\[200px\] { min-width: 200px; }
 .max-w-md { max-width: 28rem; }
 .max-w-lg { max-width: 32rem; }

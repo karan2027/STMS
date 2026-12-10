@@ -2,8 +2,9 @@ import React, { useState, useEffect, useRef } from 'react';
 import {
   Play, Pause, Square, RotateCcw, RefreshCw, StepForward, Cpu,
   Siren, Sliders, BarChart2, GitCompare, History, Save, Copy, Trash2,
-  AlertTriangle, CheckCircle2, Radio, Monitor
+  AlertTriangle, CheckCircle2, Radio, Monitor, Maximize2, X, Video
 } from 'lucide-react';
+import LiveVideoToSumoPanel from '../components/LiveVideoToSumoPanel';
 import {
   ResponsiveContainer, BarChart, Bar, LineChart, Line,
   XAxis, YAxis, CartesianGrid, Tooltip, Legend
@@ -32,13 +33,13 @@ import {
 } from '../services/api';
 
 const VEH_COLORS = {
-  car: '#3B82F6',
-  motorcycle: '#F59E0B',
-  auto_rickshaw: '#EAB308',
-  bus: '#10B981',
-  truck: '#8B5CF6',
-  emergency: '#EF4444',
-  bicycle: '#06B6D4'
+  car: '#111827',           // Black
+  motorcycle: '#FACC15',    // Yellow
+  auto_rickshaw: '#F59E0B', // Amber
+  bus: '#2563EB',           // Blue
+  truck: '#10B981',         // Green
+  emergency: '#EF4444',     // Red
+  bicycle: '#06B6D4'        // Cyan
 };
 
 const SIG_COLORS = {
@@ -47,24 +48,26 @@ const SIG_COLORS = {
   RED: '#EF4444'
 };
 
-const IntersectionCanvas = ({ vehicles = [], signals = {} }) => {
+const IntersectionCanvas = ({ vehicles = [], signals = {}, size = 480, maxWidth = '480px', legendSize = '0.75rem' }) => {
   const canvasRef = useRef(null);
 
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
-    const W = canvas.width;
-    const H = canvas.height;
+    const W = 480;
+    const H = 480;
     const cx = W / 2;
     const cy = H / 2;
-    const scale = 0.90; // 1 meter = 0.90 px -> +/-266m visible (covers entire 250m roads!)
+    const scale = 0.72; // 1 meter = 0.72 px -> wider, clearer roads & larger vehicles
 
-    ctx.clearRect(0, 0, W, H);
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.save();
+    ctx.scale(canvas.width / W, canvas.height / H);
     ctx.fillStyle = '#0F172A';
     ctx.fillRect(0, 0, W, H);
 
-    const roadHalf = 10.5 * scale; // exact 3 lanes * 3.5m = 10.5m each side of center
+    const roadHalf = Math.max(20, 14 * scale); // wider 3-lane road clearly visible
 
     // Draw Asphalt Roads
     ctx.fillStyle = '#1E293B';
@@ -144,9 +147,9 @@ const IntersectionCanvas = ({ vehicles = [], signals = {} }) => {
       const py = cy - v.y * scale; // SUMO +Y is North (up)
       if (px < -20 || px > W + 20 || py < -20 || py > H + 20) return;
 
-      const color = VEH_COLORS[v.type] || '#3B82F6';
-      const len = v.type === 'bus' ? 14 : v.type === 'truck' ? 12 : v.type === 'motorcycle' ? 7 : 9;
-      const wid = v.type === 'bus' || v.type === 'truck' ? 6 : v.type === 'motorcycle' ? 4 : 5;
+      const color = VEH_COLORS[v.type] || '#111827';
+      const len = v.type === 'bus' ? 18 : v.type === 'truck' ? 15 : v.type === 'motorcycle' ? 9 : 12;
+      const wid = v.type === 'bus' || v.type === 'truck' ? 8 : v.type === 'motorcycle' ? 5 : 7;
 
       ctx.save();
       ctx.translate(px, py);
@@ -154,29 +157,30 @@ const IntersectionCanvas = ({ vehicles = [], signals = {} }) => {
       ctx.rotate(((v.angle || 0) * Math.PI) / 180);
       ctx.fillStyle = color;
       ctx.fillRect(-wid / 2, -len / 2, wid, len);
-      ctx.strokeStyle = v.type === 'emergency' ? '#FFFFFF' : '#0F172A';
-      ctx.lineWidth = v.type === 'emergency' ? 1.5 : 0.8;
+      ctx.strokeStyle = v.type === 'emergency' || v.type === 'car' ? '#E2E8F0' : '#0F172A';
+      ctx.lineWidth = v.type === 'emergency' ? 1.8 : 1.0;
       ctx.strokeRect(-wid / 2, -len / 2, wid, len);
       ctx.restore();
     });
-  }, [vehicles, signals]);
+    ctx.restore();
+  }, [vehicles, signals, size]);
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '0.6rem' }}>
+    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '0.6rem', width: '100%' }}>
       <canvas
         ref={canvasRef}
-        width={480}
-        height={480}
+        width={size}
+        height={size}
         style={{
           width: '100%',
-          maxWidth: '480px',
+          maxWidth,
           aspectRatio: '1 / 1',
           borderRadius: '12px',
           border: '1px solid var(--border-subtle, #334155)',
           background: '#0F172A'
         }}
       />
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.65rem', fontSize: '0.75rem', justifyContent: 'center' }}>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.65rem', fontSize: legendSize, justifyContent: 'center' }}>
         {Object.entries(VEH_COLORS).map(([k, c]) => (
           <span key={k} style={{ display: 'inline-flex', alignItems: 'center', gap: '0.3rem', color: 'var(--text-secondary)' }}>
             <span style={{ width: 10, height: 10, borderRadius: 2, background: c, display: 'inline-block' }} />
@@ -203,6 +207,7 @@ export default function SumoSimulation() {
   const [busy, setBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [infoMsg, setInfoMsg] = useState('');
+  const [twinZoomed, setTwinZoomed] = useState(false);
 
   // Load initial scenarios, history, and subscribe to SSE stream
   useEffect(() => {
@@ -483,7 +488,8 @@ export default function SumoSimulation() {
           { id: 'config', label: 'Traffic Config & Scenarios', icon: Sliders },
           { id: 'analytics', label: 'Live Analytics & Charts', icon: BarChart2 },
           { id: 'comparison', label: 'Fixed vs Adaptive Comparison', icon: GitCompare },
-          { id: 'history', label: 'Session History', icon: History }
+          { id: 'history', label: 'Session History', icon: History },
+          { id: 'live_clip', label: 'Live Video to SUMO Simulation', icon: Video }
         ].map((t) => {
           const Icon = t.icon;
           return (
@@ -506,11 +512,22 @@ export default function SumoSimulation() {
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', gap: '1rem' }}>
           {/* Left: Digital Twin Canvas */}
           <div className="glass-panel" style={{ padding: '1rem', borderRadius: '12px' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem', gap: '0.5rem' }}>
               <h3 style={{ margin: 0, fontSize: '0.98rem' }}>4-Way Digital Twin (Live TraCI Positions)</h3>
-              <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
-                Active Vehicles: <strong>{metrics.total_vehicles_active || 0}</strong>
-              </span>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
+                <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
+                  Active Vehicles: <strong>{metrics.total_vehicles_active || 0}</strong>
+                </span>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  style={{ fontSize: '0.75rem', padding: '0.3rem 0.6rem', display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}
+                  onClick={() => setTwinZoomed(true)}
+                  title="Open enlarged SUMO view"
+                >
+                  <Maximize2 size={14} /> Zoom
+                </button>
+              </div>
             </div>
             <IntersectionCanvas vehicles={simState?.vehicles || []} signals={signals} />
           </div>
@@ -568,22 +585,17 @@ export default function SumoSimulation() {
               </div>
 
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem', alignItems: 'center' }}>
-                <button
-                  className="btn btn-secondary"
-                  style={{ fontSize: '0.78rem' }}
-                  onClick={() => runAction(() => manualSimulationSignal('NS_GREEN'))}
-                  disabled={!isActive}
-                >
-                  Force N-S Green (Safe)
-                </button>
-                <button
-                  className="btn btn-secondary"
-                  style={{ fontSize: '0.78rem' }}
-                  onClick={() => runAction(() => manualSimulationSignal('EW_GREEN'))}
-                  disabled={!isActive}
-                >
-                  Force E-W Green (Safe)
-                </button>
+                {['EAST', 'WEST', 'NORTH', 'SOUTH'].map((dir) => (
+                  <button
+                    key={dir}
+                    className={signals.approaches?.[dir] === 'GREEN' ? 'btn btn-primary' : 'btn btn-secondary'}
+                    style={{ fontSize: '0.76rem', fontWeight: 700 }}
+                    onClick={() => runAction(() => manualSimulationSignal(`${dir}_GREEN`), `Safely activating ${dir} GREEN signal...`)}
+                    disabled={!isActive}
+                  >
+                    {dir} GREEN ACTIVATION
+                  </button>
+                ))}
                 <button
                   className="btn btn-danger"
                   style={{ fontSize: '0.78rem' }}
@@ -984,6 +996,106 @@ export default function SumoSimulation() {
               </table>
             </div>
           )}
+        </div>
+      )}
+
+      {/* TAB 6: LIVE VIDEO TO SUMO SIMULATION */}
+      {tab === 'live_clip' && (
+        <LiveVideoToSumoPanel
+          simState={simState}
+          controllerType={controllerType}
+          useGui={useGui}
+          renderSumoTwin={() => (
+            <div className="glass-panel" style={{ padding: '1rem', borderRadius: '12px' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem', gap: '0.5rem', flexWrap: 'wrap' }}>
+                <h3 style={{ margin: 0, fontSize: '0.98rem' }}>4-Way Digital Twin (Live TraCI Positions)</h3>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
+                  <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
+                    Active Vehicles: <strong>{metrics.total_vehicles_active || 0}</strong>
+                  </span>
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    style={{ fontSize: '0.75rem', padding: '0.3rem 0.6rem', display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}
+                    onClick={() => setTwinZoomed(true)}
+                    title="Open enlarged SUMO view"
+                  >
+                    <Maximize2 size={14} /> Zoom
+                  </button>
+                </div>
+              </div>
+              <IntersectionCanvas vehicles={simState?.vehicles || []} signals={signals} />
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '0.5rem', marginTop: '0.75rem', fontSize: '0.78rem' }}>
+                <div style={{ background: 'var(--bg-surface-elevated)', padding: '0.45rem 0.6rem', borderRadius: '8px' }}>
+                  <div style={{ color: 'var(--text-muted)' }}>Phase</div>
+                  <div style={{ fontWeight: 700 }}>{signals.current_phase || 'NS_GREEN'}</div>
+                </div>
+                <div style={{ background: 'var(--bg-surface-elevated)', padding: '0.45rem 0.6rem', borderRadius: '8px' }}>
+                  <div style={{ color: 'var(--text-muted)' }}>Remaining</div>
+                  <div style={{ fontWeight: 700 }}>{signals.remaining_seconds ?? 0}s</div>
+                </div>
+                <div style={{ background: 'var(--bg-surface-elevated)', padding: '0.45rem 0.6rem', borderRadius: '8px' }}>
+                  <div style={{ color: 'var(--text-muted)' }}>Demand (NS / EW)</div>
+                  <div style={{ fontWeight: 700 }}>{ai.demand_scores?.NS ?? 0} / {ai.demand_scores?.EW ?? 0}</div>
+                </div>
+              </div>
+            </div>
+          )}
+        />
+      )}
+
+      {twinZoomed && (
+        <div
+          onClick={() => setTwinZoomed(false)}
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 1000,
+            background: 'rgba(15, 23, 42, 0.85)',
+            backdropFilter: 'blur(4px)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '1.25rem'
+          }}
+        >
+          <div
+            className="glass-panel"
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              width: 'min(94vw, 920px)',
+              maxHeight: '95vh',
+              overflowY: 'auto',
+              padding: '1.25rem',
+              borderRadius: '14px',
+              background: 'var(--bg-surface, #0F172A)',
+              border: '1px solid var(--border-subtle, #334155)'
+            }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.9rem', gap: '0.75rem', flexWrap: 'wrap' }}>
+              <h3 style={{ margin: 0, fontSize: '1.15rem' }}>4-Way Digital Twin (Live TraCI Positions)</h3>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.9rem', fontSize: '0.88rem' }}>
+                <span>Active Vehicles: <strong>{metrics.total_vehicles_active || 0}</strong></span>
+                <span>Phase: <strong>{signals.current_phase || 'NS_GREEN'}</strong></span>
+                <span>Remaining: <strong>{signals.remaining_seconds ?? 0}s</strong></span>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  style={{ padding: '0.35rem 0.7rem', display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}
+                  onClick={() => setTwinZoomed(false)}
+                >
+                  <X size={16} /> Close
+                </button>
+              </div>
+            </div>
+            <IntersectionCanvas
+              vehicles={simState?.vehicles || []}
+              signals={signals}
+              size={820}
+              maxWidth="min(76vh, 840px)"
+              legendSize="0.9rem"
+            />
+          </div>
         </div>
       )}
     </div>

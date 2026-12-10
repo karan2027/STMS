@@ -528,6 +528,46 @@ def get_system_hardware_endpoint():
         }
     }
 
+
+class LiveClipToSumoRequest(BaseModel):
+    stream_id: Optional[str] = None
+    duration_seconds: int = 10
+    approach: str = "NORTH"
+    controller_type: str = "adaptive"
+    use_gui: bool = False
+
+
+@app.post("/simulation/live-clip/start")
+def start_live_clip_to_sumo(req: LiveClipToSumoRequest):
+    from simulation.services.live_clip_service import live_clip_service
+    mgr = get_dynamic_manager()
+    if processor is None:
+        raise HTTPException(status_code=503, detail="VideoProcessor is not initialized yet.")
+    try:
+        job = live_clip_service.start_clip_job(
+            multi_stream_manager=mgr,
+            video_processor=processor,
+            stream_id=req.stream_id,
+            duration_seconds=req.duration_seconds,
+            approach=req.approach,
+            controller_type=req.controller_type,
+            use_gui=req.use_gui,
+        )
+        return {"success": True, "data": job}
+    except ValueError as ve:
+        raise HTTPException(status_code=400, detail=str(ve))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.get("/simulation/live-clip/status/{job_id}")
+def get_live_clip_to_sumo_status(job_id: str):
+    from simulation.services.live_clip_service import live_clip_service
+    job = live_clip_service.get_job(job_id)
+    if not job:
+        raise HTTPException(status_code=404, detail=f"Live clip job '{job_id}' not found.")
+    return {"success": True, "data": job}
+
 # ==========================================
 # CLI ENTRYPOINT
 # ==========================================

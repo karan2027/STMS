@@ -27,5 +27,7 @@ router.post('/scenarios/:scenarioId/duplicate', simCtrl.duplicateScenario);
 router.delete('/scenarios/:scenarioId', simCtrl.deleteScenario);
 router.get('/history', simCtrl.getHistory);
 router.post('/comparison', simCtrl.runComparison);
+router.post('/live-clip/start', simCtrl.startLiveClipToSumo);
+router.get('/live-clip/status/:jobId', simCtrl.getLiveClipToSumoStatus);
 
 module.exports = router;

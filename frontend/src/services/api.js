@@ -110,6 +110,24 @@ export const uploadAndAnalyze = async (formData) => {
   return res.data;
 };
 
+export const startMultiAnalysis = async (formData) => {
+  const res = await axios.post(`${API_BASE}/analysis/multi-start`, formData, {
+    headers: { 'Content-Type': 'multipart/form-data' },
+    timeout: 120000
+  });
+  return res.data;
+};
+
+export const getMultiBatchById = async (batchId) => {
+  const res = await axios.get(`${API_BASE}/analysis/multi-batches/${encodeURIComponent(batchId)}`);
+  return res.data;
+};
+
+export const getLatestMultiBatch = async () => {
+  const res = await axios.get(`${API_BASE}/analysis/multi-latest`);
+  return res.data;
+};
+
 // ==========================================
 // JUNCTIONS & ADAPTIVE SIGNALS
 // ==========================================
@@ -204,21 +222,8 @@ export const resolveHazard = async (hazardId, data = {}) => {
 };
 
 // ==========================================
-// ANPR & VIOLATIONS & E-CHALLAN
+// VIOLATIONS & E-CHALLAN
 // ==========================================
-export const getANPRRecords = async ({ plateNumber, limit } = {}) => {
-  const params = {};
-  if (plateNumber) params.plateNumber = plateNumber;
-  if (limit) params.limit = limit;
-  const res = await axios.get(`${API_BASE}/anpr`, { params });
-  return res.data;
-};
-
-export const validatePlate = async (plate) => {
-  const res = await axios.get(`${API_BASE}/anpr/validate`, { params: { plate } });
-  return res.data;
-};
-
 export const getViolations = async ({ junctionId, violationType, reviewStatus, limit } = {}) => {
   const params = {};
   if (junctionId) params.junctionId = junctionId;
@@ -301,13 +306,8 @@ export const resolveAlert = async (alertId) => {
 };
 
 // ==========================================
-// ENVIRONMENTAL & SYSTEM HEALTH TELEMETRY
+// SYSTEM HEALTH TELEMETRY
 // ==========================================
-export const getEnvironmentalTelemetry = async (junctionId = 'JUNC001') => {
-  const res = await axios.get(`${API_BASE}/telemetry/environmental`, { params: { junctionId } });
-  return res.data;
-};
-
 export const getSystemHealth = async () => {
   const res = await axios.get(`${API_BASE}/telemetry/system-health`);
   return res.data;
@@ -478,3 +478,7 @@ export const deleteSimulationScenario = async (scenarioId) =>
 export const getSimulationHistory = async () => (await axios.get(`${API_BASE}/simulation/history`)).data;
 export const runSimulationComparison = async (payload) =>
   (await axios.post(`${API_BASE}/simulation/comparison`, payload, { timeout: 180000 })).data;
+export const startLiveClipToSumo = async (payload) =>
+  (await axios.post(`${API_BASE}/simulation/live-clip/start`, payload)).data;
+export const getLiveClipToSumoStatus = async (jobId) =>
+  (await axios.get(`${API_BASE}/simulation/live-clip/status/${encodeURIComponent(jobId)}`)).data;

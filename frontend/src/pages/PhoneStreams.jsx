@@ -13,8 +13,7 @@ import {
   Crosshair,
   Save,
   Edit3,
-  Key,
-  ClipboardCheck
+  Key
 } from 'lucide-react';
 import {
   getStreams,
@@ -518,9 +517,6 @@ const PhoneStreams = () => {
           <h2 className="page-title" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
             <Smartphone size={22} /> Phone Streams Setup & Calibration
           </h2>
-          <p className="page-subtitle">
-            Register your Moto G32 Android IP Webcam over Tailscale (<code>http://100.104.29.10:8080/video</code>), test live connectivity, and calibrate counting lines, ROIs, and speed reference points.
-          </p>
         </div>
         {authRequired && (
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
@@ -535,10 +531,6 @@ const PhoneStreams = () => {
             />
           </div>
         )}
-      </div>
-
-      <div className="safety-banner">
-        <span>Advisory Research System: Signal recommendations are virtual only and never drive physical traffic-light hardware.</span>
       </div>
 
       {errorMsg && (
@@ -603,12 +595,7 @@ const PhoneStreams = () => {
       {/* Tailscale & IP Webcam Runtime Discovery Panel */}
       <div className="panel" style={{ marginBottom: '1.25rem' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem', marginBottom: '0.75rem' }}>
-          <div>
-            <h3 style={{ fontSize: '0.98rem', fontWeight: 700 }}>Tailscale &amp; Moto G32 IP Webcam Verification</h3>
-            <p style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
-              Verify Tailscale peer connectivity and probe your Moto G32 IP Webcam MJPEG feed (<code>http://100.104.29.10:8080/video</code>) before starting live ingestion.
-            </p>
-          </div>
+          <h3 style={{ fontSize: '0.98rem', fontWeight: 700, margin: 0 }}>Tailscale &amp; IP Webcam Verification</h3>
           <button type="button" className="btn-secondary" onClick={handleDiscoverTailscale}>
             <Wifi size={14} /> Check Tailscale Peers
           </button>
@@ -663,7 +650,7 @@ const PhoneStreams = () => {
         {ipWebcamInfo && (
           <div style={{ marginTop: '0.7rem', fontSize: '0.76rem', display: 'flex', flexWrap: 'wrap', gap: '0.45rem' }}>
             {(ipWebcamInfo.endpoints || [])
-              .filter((ep) => ep.protocol === 'mjpeg' && ep.url.startsWith('http://'))
+              .filter((ep) => ep.reachable && ep.protocol === 'mjpeg' && ep.url.startsWith('http://'))
               .map((ep) => (
                 <span
                   key={ep.url}
@@ -696,18 +683,6 @@ const PhoneStreams = () => {
           </h3>
 
           <div className="form-grid-2" style={{ marginBottom: '0.85rem' }}>
-            {!editingId && (
-              <div>
-                <label className="field-label">Stream ID (optional)</label>
-                <input
-                  type="text"
-                  className="field-control"
-                  placeholder="e.g. PHONE_NORTH (auto if blank)"
-                  value={form.streamId}
-                  onChange={(e) => setForm({ ...form, streamId: e.target.value })}
-                />
-              </div>
-            )}
             <div>
               <label className="field-label">Display Name *</label>
               <input
@@ -717,16 +692,6 @@ const PhoneStreams = () => {
                 placeholder="e.g. North Gate Phone 1"
                 value={form.name}
                 onChange={(e) => setForm({ ...form, name: e.target.value })}
-              />
-            </div>
-            <div>
-              <label className="field-label">Live Camera Source</label>
-              <input
-                type="text"
-                readOnly
-                className="field-control"
-                value="Moto G32 IP Webcam via Tailscale (HTTP MJPEG)"
-                style={{ backgroundColor: 'var(--bg-canvas-subtle)', color: 'var(--text-secondary)', fontWeight: 600 }}
               />
             </div>
             <div>
@@ -740,11 +705,11 @@ const PhoneStreams = () => {
               />
             </div>
             <div>
-              <label className="field-label">Junction ID (blank = Standalone Road)</label>
+              <label className="field-label">Junction ID</label>
               <input
                 type="text"
                 className="field-control"
-                placeholder="e.g. JUNC001 or leave empty"
+                placeholder="e.g. JUNC001"
                 value={form.junctionId}
                 onChange={(e) => setForm({ ...form, junctionId: e.target.value })}
               />
@@ -754,26 +719,15 @@ const PhoneStreams = () => {
               <input
                 type="text"
                 className="field-control"
-                placeholder="NORTH, SOUTH, EAST, WEST, or custom"
+                placeholder="NORTH, SOUTH, EAST, WEST"
                 value={form.approach}
                 onChange={(e) => setForm({ ...form, approach: e.target.value })}
-              />
-            </div>
-            <div>
-              <label className="field-label">Lanes</label>
-              <input
-                type="number"
-                min={1}
-                max={8}
-                className="field-control"
-                value={form.laneCount}
-                onChange={(e) => setForm({ ...form, laneCount: e.target.value })}
               />
             </div>
           </div>
 
           <div style={{ marginBottom: '0.85rem' }}>
-            <label className="field-label">Tailscale IP Webcam Stream URL *</label>
+            <label className="field-label">Stream URL *</label>
             <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
               <input
                 type="text"
@@ -787,28 +741,6 @@ const PhoneStreams = () => {
               <button type="button" className="btn-secondary" onClick={handleProbe} disabled={probing}>
                 <Wifi size={15} /> {probing ? 'Testing...' : 'Test Connection'}
               </button>
-            </div>
-          </div>
-
-          <div className="form-grid-2" style={{ marginBottom: '0.85rem' }}>
-            <div>
-              <label className="field-label">Username (optional)</label>
-              <input
-                type="text"
-                className="field-control"
-                value={form.username}
-                onChange={(e) => setForm({ ...form, username: e.target.value })}
-              />
-            </div>
-            <div>
-              <label className="field-label">Password / Stream Key (never logged)</label>
-              <input
-                type="password"
-                className="field-control"
-                placeholder={editingId ? '(unchanged if blank)' : ''}
-                value={form.password}
-                onChange={(e) => setForm({ ...form, password: e.target.value })}
-              />
             </div>
           </div>
 
@@ -876,25 +808,11 @@ const PhoneStreams = () => {
               </div>
             )}
           </div>
-          <p style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginBottom: '0.75rem' }}>
-            {previewMode === 'live'
-              ? 'Live MJPEG AI-annotated feed from your registered phone stream. Switch to Static Calibration to click ROI/line points.'
-              : 'Captures one frozen frame so you can accurately click calibration points. After registering your stream, switch to '}
-            {previewMode !== 'live' && (
-              <>
-                <Link to="/live" style={{ color: 'var(--brand-primary)', fontWeight: 600 }}>Live Monitoring</Link> or{' '}
-                <Link to="/control-room" style={{ color: 'var(--brand-primary)', fontWeight: 600 }}>Live Control Room</Link> to view continuous live AI video.
-              </>
-            )}
-          </p>
-
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.4rem', marginBottom: '0.75rem' }}>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.4rem', marginBottom: '0.75rem', marginTop: '0.5rem' }}>
             {[
               { id: 'countingLine', label: 'Counting Line (2 clicks)', color: '#eab308' },
               { id: 'stopLine', label: 'Stop Line (2 clicks)', color: '#ef4444' },
-              { id: 'roi', label: 'Queue ROI (4 clicks)', color: '#0ea5e9' },
-              { id: 'speed', label: 'Speed Distance (2 clicks)', color: '#16a34a' },
-              { id: 'signalLightRoi', label: 'Signal Light Box (2 clicks, Exp.)', color: '#d946ef' }
+              { id: 'roi', label: 'Queue ROI (4 clicks)', color: '#0ea5e9' }
             ].map((t) => (
               <button
                 key={t.id}
@@ -1052,30 +970,6 @@ const PhoneStreams = () => {
             </table>
           </div>
         )}
-      </div>
-
-      {/* Built-in Tailscale Setup Guide & Placement Checklist */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '1rem' }}>
-        <div className="panel">
-          <h4 style={{ fontWeight: 700, marginBottom: '0.5rem' }}>Moto G32 IP Webcam via Tailscale (Required Live Source)</h4>
-          <ol style={{ paddingLeft: '1.1rem', fontSize: '0.82rem', lineHeight: 1.6, color: 'var(--text-secondary)' }}>
-            <li>Ensure <strong>Tailscale</strong> is connected on both Moto G32 (<code>100.104.29.10</code>) and Dell laptop (<code>100.90.243.30</code>).</li>
-            <li>In <strong>IP Webcam</strong> on Moto G32, set resolution to <strong>640x480</strong> (or lower for max speed), quality <strong>35–50%</strong>, and tap <em>Start server</em> on port <code>8080</code>.</li>
-            <li>Use the Tailscale MJPEG endpoint <code>http://100.104.29.10:8080/video</code> (no same-Wi-Fi network or public port forwarding needed).</li>
-          </ol>
-        </div>
-
-        <div className="panel">
-          <h4 style={{ fontWeight: 700, marginBottom: '0.5rem', display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
-            <ClipboardCheck size={16} /> Phone Placement Checklist
-          </h4>
-          <ul style={{ paddingLeft: '1.1rem', fontSize: '0.82rem', lineHeight: 1.6, color: 'var(--text-secondary)' }}>
-            <li>Mount Moto G32 fixed on a tripod/stand (no hand-holding).</li>
-            <li>Lock orientation to <strong>Landscape</strong>, 640x480 @ low-latency MJPEG.</li>
-            <li>Keep phone plugged into power and enable IP Webcam background/keep-awake mode.</li>
-            <li>Ensure both the stop line and approaching road are clearly visible.</li>
-          </ul>
-        </div>
       </div>
     </div>
   );

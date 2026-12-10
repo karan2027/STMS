@@ -18,12 +18,10 @@ from traffic.adaptive_controller import AdaptiveSignalController
 from detection.accident_detector import AccidentDetector
 from detection.animal_hazard_detector import AnimalHazardDetector
 from detection.pedestrian_safety_detector import PedestrianSafetyDetector
-from detection.anpr_detector import ANPRDetector
 from detection.violation_detector import TrafficViolationDetector
 from traffic.green_corridor_router import GreenCorridorRouter
 from traffic.prediction_engine import TrafficPredictionEngine
 from traffic.v2x_spat_glosa import V2XSPaTGLOSA
-from traffic.environmental_telemetry import EnvironmentalTelemetryEngine
 from video.mobile_stream_ingest import MobileStreamWorker
 
 def run_e2e_pipeline():
@@ -158,16 +156,6 @@ def run_e2e_pipeline():
         print(f"Stray Cattle Mitigation: {emitted[0]['signal_mitigation']}")
     step("F. Stray Cattle Obstruction & Non-Deadlocking Flashing Amber", step_animal)
 
-    # 7. ANPR & Indian Plate Syntax Validation
-    def step_anpr():
-        anpr = ANPRDetector()
-        res_valid = anpr.validate_indian_plate("DL01CA1234")
-        res_invalid = anpr.validate_indian_plate("NOTAPLATE")
-        assert res_valid["is_valid"] is True
-        assert res_invalid["is_valid"] is False
-        print(f"Validated Plate: {res_valid['clean_text']} (State: {res_valid['state_code']}, RTO: {res_valid['rto_code']})")
-    step("G. ANPR & Indian Motor Vehicles Act Plate Recognition", step_anpr)
-
     # 8. Traffic Violations (Red Light, Wrong Way, Helmet, Triple Riding)
     def step_violations():
         viol = TrafficViolationDetector(stop_line_y=480, permitted_heading_deg=90.0, speed_limit_kmh=50.0)
@@ -191,18 +179,13 @@ def run_e2e_pipeline():
         print(f"Predictions: +5m={f[5]['predicted_flow_vph']} vph, +15m={f[15]['predicted_flow_vph']} vph, +30m={f[30]['predicted_flow_vph']} vph (MAE: {f[15]['metrics']['mae']})")
     step("I. AI Multi-Horizon Traffic Demand Prediction & Error Metrics", step_prediction)
 
-    # 10. Green Wave Corridor Routing & Environmental Telemetry
-    def step_corridor_env():
+    # 10. Green Wave Corridor Routing
+    def step_corridor():
         router = GreenCorridorRouter()
         route = router.compute_emergency_corridor("JUNC001", "JUNC002")
         assert route["route_nodes_count"] >= 2
-
-        env = EnvironmentalTelemetryEngine()
-        savings = env.record_cycle_savings(vehicles_serviced=50, avg_delay_reduction_seconds=18.0)
-        assert savings["cycle_savings"]["co2_prevented_kg"] > 0
         print(f"Green Wave Route: {' -> '.join(route['junction_sequence'])} (Est. Saved Delay: {route['estimated_delay_saved_seconds']}s)")
-        print(f"Carbon Savings: {savings['cycle_savings']['co2_prevented_kg']} kg CO2 prevented, {savings['cycle_savings']['fuel_saved_litres']} L fuel saved")
-    step("J. Green Corridor Network Routing & Environmental Carbon Telemetry", step_corridor_env)
+    step("J. Green Corridor Network Routing", step_corridor)
 
     print("\n" + "="*70)
     print(f"ALL {passed_steps} OF {total_steps} WORKFLOW STEPS PASSED WITH 100% SUCCESS! 🎉")

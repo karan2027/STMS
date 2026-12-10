@@ -185,30 +185,6 @@ async function runTests() {
         if (res.status !== 200 || res.data.data.status !== 'RESOLVED') throw new Error('Resolve hazard failed');
       });
 
-      // 8. ANPR & Indian Plate Format Validation
-      await test('ANPR & Plate Format Validation (Valid: MH12AB1234, Invalid: 1234XYZ)', async () => {
-        // Valid
-        let res = await request({
-          hostname: 'localhost', port: PORT, path: '/api/anpr', method: 'POST',
-          headers: { 'Content-Type': 'application/json' }
-        }, {
-          plateText: 'DL01CA9999',
-          ocrConfidence: 0.96,
-          vehicleTrackId: 105,
-          vehicleClass: 'car',
-          cameraId: 'CAM001',
-          roadId: 'ROAD001'
-        });
-        if (res.status !== 201 || res.data.data.isFormatValid !== true) throw new Error('Valid plate rejected');
-
-        // Format check endpoint
-        res = await request({ hostname: 'localhost', port: PORT, path: '/api/anpr/validate?plate=MH12AB1234', method: 'GET' });
-        if (res.status !== 200 || res.data.isValidIndianRegistration !== true) throw new Error('Plate validator failed on valid plate');
-
-        res = await request({ hostname: 'localhost', port: PORT, path: '/api/anpr/validate?plate=INVALID123', method: 'GET' });
-        if (res.status !== 200 || res.data.isValidIndianRegistration !== false) throw new Error('Invalid plate wrongly accepted');
-      });
-
       // 9. Traffic Violation Detection & E-Challan Issuance
       await test('Traffic Violations: Red Light Jump & E-Challan generation', async () => {
         let res = await request({
@@ -309,12 +285,9 @@ async function runTests() {
         if (res.status !== 200 || res.data.data.status !== 'RESOLVED') throw new Error('Resolve failed');
       });
 
-      // 13. Environmental Carbon Offset Telemetry & System Health
-      await test('Environmental Telemetry (kg CO2, litres fuel) & System Health', async () => {
-        let res = await request({ hostname: 'localhost', port: PORT, path: '/api/telemetry/environmental?junctionId=JUNC001', method: 'GET' });
-        if (res.status !== 200 || !res.data.data.cumulative.totalCo2PreventedKg) throw new Error('Environmental metrics missing');
-
-        res = await request({ hostname: 'localhost', port: PORT, path: '/api/telemetry/system-health', method: 'GET' });
+      // 13. System Health
+      await test('System Health Telemetry', async () => {
+        const res = await request({ hostname: 'localhost', port: PORT, path: '/api/telemetry/system-health', method: 'GET' });
         if (res.status !== 200 || !res.data.data.aiEngine || !res.data.data.host || !res.data.data.database) {
           throw new Error('System health payload missing expected fields');
         }

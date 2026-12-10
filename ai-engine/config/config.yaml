@@ -6,9 +6,10 @@ video:
 
 detection:
   model_name: "yolov8n.pt"
-  confidence_threshold: 0.35
+  confidence_threshold: 0.22
   iou_threshold: 0.45
   target_classes:
+    - 1  # bicycle / two-wheeler (mapped to motorcycle)
     - 2  # car
     - 3  # motorcycle
     - 5  # bus
@@ -68,7 +69,7 @@ congestion_thresholds:
 multi_stream:
   max_streams: 8
   process_every_n_frames: 2
-  inference_size: 416
+  inference_size: 640
   target_fps_per_stream: 6.0
   adaptive_degrade: true
   max_adaptive_skip: 8
@@ -88,7 +89,6 @@ multi_stream:
     pedestrian: true
     animal: true
     violation: true
-    anpr: false            # Disabled: no real OCR engine integrated yet
     signal_light_hsv: true # Experimental HSV light-box reader
   require_calibration_for_speed: true
 

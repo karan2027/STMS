@@ -6,7 +6,6 @@ const Road = require('./models/Road');
 const Camera = require('./models/Camera');
 const Junction = require('./models/Junction');
 const PoliceOfficer = require('./models/PoliceOfficer');
-const EnvironmentalTelemetry = require('./models/EnvironmentalTelemetry');
 const DBStore = require('./services/dbStore');
 const { attachLiveWebSocket } = require('./wsLive');
 const { startLiveTelemetrySync } = require('./controllers/streamController');
@@ -40,7 +39,7 @@ const seedInitialData = async () => {
       });
     }
 
-    const { junctions, policeOfficers, environmentalTelemetry } = DBStore.getInitialSeedData();
+    const { junctions, policeOfficers } = DBStore.getInitialSeedData();
 
     const junctionCount = await Junction.countDocuments();
     if (junctionCount === 0 && Array.isArray(junctions) && junctions.length > 0) {
@@ -64,12 +63,6 @@ const seedInitialData = async () => {
           await PoliceOfficer.create(cleanOff);
         }
       }
-    }
-
-    const envCount = await EnvironmentalTelemetry.countDocuments();
-    if (envCount === 0 && Array.isArray(environmentalTelemetry) && environmentalTelemetry.length > 0) {
-      console.log('[SEED] Seeding initial environmental telemetry record...');
-      await EnvironmentalTelemetry.insertMany(environmentalTelemetry);
     }
   } catch (err) {
     console.error(`[SEED ERROR] Failed to seed initial data: ${err.message}`);

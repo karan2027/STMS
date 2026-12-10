@@ -93,7 +93,7 @@ class AIService {
   }
 
   static async discoverIpWebcam(payload) {
-    const response = await axios.post(`${this.getBaseUrl()}/streams/discover-ipwebcam`, payload, { timeout: 20000 });
+    const response = await axios.post(`${this.getBaseUrl()}/streams/discover-ipwebcam`, payload, { timeout: 30000 });
     return response.data;
   }
 

@@ -16,6 +16,7 @@ class VehicleDetector:
     or custom classes when a fine-tuned model is loaded.
     """
     COCO_CLASS_NAMES = {
+        1: "motorcycle",
         2: "car",
         3: "motorcycle",
         5: "bus",
@@ -97,6 +98,8 @@ class VehicleDetector:
                 conf = float(box.conf[0].cpu().numpy())
                 cls_id = int(box.cls[0].cpu().numpy())
                 cls_name = str(names_dict.get(cls_id, self.COCO_CLASS_NAMES.get(cls_id, "vehicle")))
+                if cls_id == 1 or cls_name == "bicycle":
+                    cls_name = "motorcycle"
 
                 detections.append({
                     'bbox': [round(x1, 2), round(y1, 2), round(x2, 2), round(y2, 2)],

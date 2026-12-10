@@ -24,6 +24,7 @@ const TrafficAnalytics = () => {
   const [readings, setReadings] = useState([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [intervalSec, setIntervalSec] = useState(5); // Default 5-second aggregation
 
   const vehicleColors = theme === 'dark' ? VEHICLE_COLORS_DARK : VEHICLE_COLORS_LIGHT;
 
@@ -47,19 +48,74 @@ const TrafficAnalytics = () => {
     fetchReadings();
   }, []);
 
-  const timeSeriesData = readings.map((r, i) => {
-    const counts = r.corridorCounts || r.vehicleCounts || {};
-    return {
-      time: r.timestamp ? new Date(r.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : `Frame ${i*10}`,
-      cars: counts.cars || 0,
-      bikes: counts.motorcycles || 0,
-      buses: counts.buses || 0,
-      trucks: counts.trucks || 0,
-      speed: r.averageSpeedKmh || 0,
-      flow: r.trafficFlowVehiclesPerHour || 0,
-      congestion: r.congestionLevel || 'LOW'
-    };
-  });
+  // Aggregate observations into intervalSec (default 5s) buckets.
+  // Only emits buckets with real observations: preserves genuine 0-vehicle observations
+  // and never fabricates artificial zero records for missing intervals.
+  const timeSeriesData = React.useMemo(() => {
+    if (!readings || readings.length === 0) return [];
+    const bucketMs = intervalSec * 1000;
+    const buckets = new Map();
+
+    const sorted = [...readings].sort(
+      (a, b) => new Date(a.timestamp || 0).getTime() - new Date(b.timestamp || 0).getTime()
+    );
+
+    sorted.forEach((r, idx) => {
+      const tsMs = r.timestamp ? new Date(r.timestamp).getTime() : idx * bucketMs;
+      if (Number.isNaN(tsMs)) return;
+      const bStart = Math.floor(tsMs / bucketMs) * bucketMs;
+      const counts = r.corridorCounts || r.vehicleCounts || {};
+      const cars = Number(counts.cars || 0);
+      const bikes = Number(counts.motorcycles || 0);
+      const buses = Number(counts.buses || 0);
+      const trucks = Number(counts.trucks || 0);
+      const total = Number(counts.total ?? (cars + bikes + buses + trucks));
+
+      if (!buckets.has(bStart)) {
+        const d1 = new Date(bStart);
+        const d2 = new Date(bStart + bucketMs);
+        const fmt = (d) => d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
+        buckets.set(bStart, {
+          bucketStart: bStart,
+          time: `${fmt(d1)}–${fmt(d2)}`,
+          cars: 0,
+          bikes: 0,
+          buses: 0,
+          trucks: 0,
+          totalVehicles: 0,
+          speedSum: 0,
+          flowSum: 0,
+          obsCount: 0,
+          congestion: r.congestionLevel || 'LOW'
+        });
+      }
+      const b = buckets.get(bStart);
+      b.cars += cars;
+      b.bikes += bikes;
+      b.buses += buses;
+      b.trucks += trucks;
+      b.totalVehicles += total;
+      b.speedSum += Number(r.averageSpeedKmh || 0);
+      b.flowSum += Number(r.trafficFlowVehiclesPerHour || 0);
+      b.obsCount += 1;
+      b.congestion = r.congestionLevel || b.congestion;
+    });
+
+    return Array.from(buckets.values())
+      .sort((a, b) => a.bucketStart - b.bucketStart)
+      .map((b) => ({
+        time: b.time,
+        cars: b.cars,
+        bikes: b.bikes,
+        buses: b.buses,
+        trucks: b.trucks,
+        totalVehicles: b.totalVehicles,
+        speed: Number((b.speedSum / b.obsCount).toFixed(1)),
+        flow: Math.round(b.flowSum / b.obsCount),
+        observations: b.obsCount,
+        congestion: b.congestion
+      }));
+  }, [readings, intervalSec]);
 
   if (loading) {
     return (
@@ -79,14 +135,29 @@ const TrafficAnalytics = () => {
             Historical time-series telemetry of vehicle classifications, speed trends, volume flow rates, and density indicators.
           </p>
         </div>
-        <button 
-          onClick={() => fetchReadings(true)} 
-          disabled={refreshing}
-          className="btn-secondary"
-        >
-          <RefreshCw size={14} className={refreshing ? 'animate-spin' : ''} />
-          <span>{refreshing ? 'Updating...' : 'Refresh Records'}</span>
-        </button>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+          <div style={{ display: 'inline-flex', gap: '0.25rem', background: 'var(--bg-surface-elevated)', padding: '0.2rem', borderRadius: '8px', border: '1px solid var(--border-subtle)' }}>
+            {[5, 10, 30, 60].map((sec) => (
+              <button
+                key={sec}
+                type="button"
+                onClick={() => setIntervalSec(sec)}
+                className={intervalSec === sec ? 'btn-primary' : 'btn-secondary'}
+                style={{ padding: '0.25rem 0.55rem', fontSize: '0.74rem' }}
+              >
+                {sec === 60 ? '1m' : `${sec}s`}
+              </button>
+            ))}
+          </div>
+          <button
+            onClick={() => fetchReadings(true)}
+            disabled={refreshing}
+            className="btn-secondary"
+          >
+            <RefreshCw size={14} className={refreshing ? 'animate-spin' : ''} />
+            <span>{refreshing ? 'Updating...' : 'Refresh Records'}</span>
+          </button>
+        </div>
       </div>
 
       {readings.length === 0 ? (
@@ -97,6 +168,34 @@ const TrafficAnalytics = () => {
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
           
+          {/* Corridor Traffic Alerts / Total Vehicles (5-Second Interval Aggregation) */}
+          <div className="glass-panel">
+            <h3 style={{ fontSize: '0.95rem', fontWeight: '700', color: 'var(--text-primary)', marginBottom: '0.85rem', display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
+              <BarChart2 size={15} color="var(--brand-primary)" />
+              <span>Corridor Traffic Alerts — Vehicles per {intervalSec === 60 ? '1-Minute' : `${intervalSec}-Second`} Interval</span>
+            </h3>
+            <div style={{ height: '240px' }}>
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={timeSeriesData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
+                  <CartesianGrid stroke="var(--border-subtle)" strokeDasharray="3 3" />
+                  <XAxis dataKey="time" stroke="var(--text-subtle)" fontSize={10.5} tickLine={false} />
+                  <YAxis stroke="var(--text-subtle)" fontSize={11} tickLine={false} allowDecimals={false} />
+                  <Tooltip
+                    contentStyle={{
+                      backgroundColor: 'var(--bg-surface)',
+                      borderColor: 'var(--border-subtle)',
+                      borderRadius: '8px',
+                      fontSize: '12px',
+                      color: 'var(--text-primary)',
+                      boxShadow: 'var(--shadow-md)'
+                    }}
+                  />
+                  <Bar dataKey="totalVehicles" name="Total Vehicles" fill="var(--brand-primary)" radius={[4, 4, 0, 0]} />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          </div>
+
           {/* Stacked Classification Area Chart */}
           <div className="glass-panel">
             <h3 style={{ fontSize: '0.95rem', fontWeight: '700', color: 'var(--text-primary)', marginBottom: '0.85rem', display: 'flex', alignItems: 'center', gap: '0.45rem' }}>

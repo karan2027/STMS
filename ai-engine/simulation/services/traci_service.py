@@ -16,7 +16,7 @@ APPROACH_EDGES = {
     "WEST": "W_in",
 }
 
-EDGE_LENGTH_M = 250.0
+EDGE_LENGTH_M = 600.0
 ALL_CATEGORIES = ["car", "motorcycle", "bus", "truck", "auto_rickshaw", "emergency", "bicycle"]
 
 

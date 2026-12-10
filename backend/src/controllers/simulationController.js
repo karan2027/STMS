@@ -91,3 +91,9 @@ exports.streamSimulation = (req, res) => {
   pushTick();
   const timer = setInterval(pushTick, 500);
 };
+
+exports.startLiveClipToSumo = (req, res, next) =>
+  forward(req, res, next, 'post', '/simulation/live-clip/start', req.body || {});
+
+exports.getLiveClipToSumoStatus = (req, res, next) =>
+  forward(req, res, next, 'get', `/simulation/live-clip/status/${encodeURIComponent(req.params.jobId)}`);

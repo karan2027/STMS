@@ -35,4 +35,10 @@ router.get('/jobs/:jobId', analysisController.getJobById);
 router.post('/start', analysisController.startAnalysis);
 router.post('/upload', upload.single('video'), analysisController.uploadVideo);
 
+// Multi-direction (1-4 videos) analysis & SUMO integration
+router.post('/multi-start', upload.array('videos', 4), analysisController.startMultiAnalysis);
+router.get('/multi-batches', analysisController.getMultiBatches);
+router.get('/multi-batches/:batchId', analysisController.getMultiBatchById);
+router.get('/multi-latest', analysisController.getLatestMultiBatch);
+
 module.exports = router;
